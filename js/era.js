@@ -337,12 +337,12 @@ function offCampusFallback(row) {
 // not a family-cash fact — the E-tier rolls normally for the guardian.
 const FAMILY_ECON_TIERS = [
   { tier: 'E0', min: 0, max: 2, weight: 20, label: 'E0 · 0–2万' },
-  { tier: 'E1', min: 2, max: 8, weight: 35, label: 'E1 · 2–8万' },
+  { tier: 'E1', min: 2, max: 8, weight: 32, label: 'E1 · 2–8万' },
   { tier: 'E2', min: 8, max: 30, weight: 30, label: 'E2 · 8–30万' },
-  { tier: 'E3', min: 30, max: 100, weight: 12, label: 'E3 · 30–100万' },
-  { tier: 'E4', min: 100, max: 300, weight: 3, label: 'E4 · 100–300万' },
+  { tier: 'E3', min: 30, max: 100, weight: 13, label: 'E3 · 30–100万' },
+  { tier: 'E4', min: 100, max: 300, weight: 5, label: 'E4 · 100–300万' },
 ];
-const FAMILY_ECON_WEIGHTS = { E0: 20, E1: 35, E2: 30, E3: 12, E4: 3 };
+const FAMILY_ECON_WEIGHTS = { E0: 20, E1: 32, E2: 30, E3: 13, E4: 5 };
 const FAMILY_WILLING = { model: 0.9, absentFather: 0.7, absentMother: 0.7, absentBoth: 0.6, orphan: 0.5, npd: 0.3 };
 const FAMILY_ACCESS = { orphan: 0.6 }; // everyone else 1.0
 const STOCKS_PROB_BY_TIER = { E0: 0.05, E1: 0.15, E2: 0.3, E3: 0.5, E4: 0.7 };
@@ -371,13 +371,21 @@ function rollFamilyBg(rng, locale, tier) {
 // Unified support capacity (design v6): the cash the family could
 // actually put behind the player. Displayed on the origin + T1 cards;
 // T9 borrow cap and the 三本 forced-打工 rule read it.
+// v1.4.4 (P0-2): supportCash is an origin-time constant — econ and
+// familyKey are fixed at rollOrigin; the family line, relationship
+// values and event choices never rewrite it. The ONLY exception is
+// estrangement: an estranged player reads 0 through THIS SAME function
+// branch (estranged=true), not a second hardcoded 0 elsewhere.
+// 意愿/可接触性开局后不变；若未来事件改动，须同步更新 supportCash
+// 并在卡面注明。
 function supportFactor(familyKey) {
   const willing = (FAMILY_WILLING[familyKey] !== undefined) ? FAMILY_WILLING[familyKey] : 0.6;
   const access = (FAMILY_ACCESS[familyKey] !== undefined) ? FAMILY_ACCESS[familyKey] : 1;
   return willing * access;
 }
-function supportCash(econ, familyKey) {
+function supportCash(econ, familyKey, estranged) {
   if (!econ) return 0;
+  if (estranged) return 0;
   return Math.round(econ.cash * supportFactor(familyKey) * 10) / 10;
 }
 function familySafetyText(econ, familyKey) {

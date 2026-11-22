@@ -447,7 +447,7 @@ function toT5Exam() {
   check('V18-33b 选了事件就不算不称职 → 基本称职', ctx('evaluatePublicYear(G.state)').rating === '基本称职');
   evalSetup(7, [], 1, '');
   check('V18-33c AP 花完了也不算不称职 → 基本称职', ctx('evaluatePublicYear(G.state)').rating === '基本称职');
-  evalSetup(7, ['健身 / 就医', '陪家人 / 伴侣', '社交局'], 0, 'x');
+  evalSetup(7, ['体育锻炼', '陪家人 / 伴侣', '社交局'], 0, 'x');
   check('V18-33d 只做非产出事、花完 AP → 基本称职', ctx('evaluatePublicYear(G.state)').rating === '基本称职');
   // 两次连续不称职触发谈话。
   evalSetup(7, [], 3, '');

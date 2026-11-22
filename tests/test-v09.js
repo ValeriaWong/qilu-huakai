@@ -105,7 +105,9 @@ function eraState(o) {
     if (e.cash < e.min || e.cash > e.max) cashOk = false;
   }
   check('ERA-17 1000 rolls: all 5 tiers present, cash inside its range', Object.keys(tiers).length === 5 && cashOk, JSON.stringify(tiers));
-  check('ERA-17 weights shape: E1 most common, E4 rare (<10%)', tiers.E1 > tiers.E0 && tiers.E1 > tiers.E2 && tiers.E4 < 100, JSON.stringify(tiers));
+  // v1.4.4：权重改为 E0 20 / E1 32 / E2 30 / E3 13 / E4 5——E1 与 E2
+  // 只差 2pp，千次抽样谁多谁少是正常波动；断言改为 E1/E2 双高。
+  check('ERA-17 weights shape: E1/E2 most common, E4 rare (<10%)', tiers.E1 > tiers.E0 && tiers.E2 > tiers.E0 && tiers.E1 > tiers.E3 && tiers.E2 > tiers.E3 && tiers.E4 < 100, JSON.stringify(tiers));
   const a = ctx('rollFamilyEcon')(ctx('makeRng(42)'));
   const b = ctx('rollFamilyEcon')(ctx('makeRng(42)'));
   check('ERA-17 same seed -> same tier + cash (deterministic)', a.tier === b.tier && a.cash === b.cash);

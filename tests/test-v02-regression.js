@@ -89,7 +89,8 @@ const DIFF = ctx('DIFFICULTIES.normal');
   s.attrs.stress = 20; s.attrs.health = 80; s.attrs.debt = 0;
   s.flags.restBonus = true; // stale flag from a v0.1 save
   E.settleYear(s, DIFF);
-  check('settleYear ignores stale restBonus', s.attrs.stress === 22, 'stress=' + s.attrs.stress);
+  // v1.4.4：基线 +3、普通恢复 −4 → 20 + 3 − 4 = 19；稳档且健康 80 <85 → 健康 +1 = 81。
+  check('settleYear ignores stale restBonus', s.attrs.stress === 19 && s.attrs.health === 81, 'stress=' + s.attrs.stress + ' health=' + s.attrs.health);
 }
 {
   const s = ctx('newRun(12, {})');

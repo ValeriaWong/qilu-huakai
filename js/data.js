@@ -7,8 +7,8 @@
 
 const DIFFICULTIES = {
   easy:     { name: '简单', recovery: -6, collapseRebound: -30, judgeMod: +10, lockedOptions: 0, note: '世界对你温和一点。恢复更快，判定更宽容。' },
-  normal:   { name: '一般', recovery: -2, collapseRebound: -20, judgeMod: 0,  lockedOptions: 0, note: '不多不少，就是人生本来的样子。' },
-  hard:     { name: '困难', recovery: -1, collapseRebound: -10, judgeMod: -5,  lockedOptions: 3, note: '社会资本那几条路，有三条不存在。' },
+  normal:   { name: '一般', recovery: -4, collapseRebound: -20, judgeMod: 0,  lockedOptions: 0, note: '不多不少，就是人生本来的样子。' },
+  hard:     { name: '困难', recovery: -2, collapseRebound: -10, judgeMod: -5,  lockedOptions: 3, note: '社会资本那几条路，有三条不存在。' },
   nightmare:{ name: '噩梦', recovery: 0,  collapseRebound: -5,  judgeMod: -10, lockedOptions: 6, note: '“向家里借钱”“辞职回家休整”“找导师内推”——这几条路压根不存在。' },
 };
 
@@ -161,14 +161,15 @@ const TAG_KEYWORDS = [
 
 // Yearly actions (3 AP per year). stress = pressure delta, effects applied on use.
 const ACTIONS = [
-  { id: 'overtime', name: '加班 / 接私活', ap: 1, stress: +8, desc: '按阶段计酬：学生兼职 1 万，在职接单 3 万，专业 +2。硬撑（紧绷）多耗压力，不加钱。', fx: { money: 3, skill: 2 } },
-  { id: 'study',    name: '系统学习', ap: 1, stress: +5, desc: '专业或表达 +5（× 专业系数 k）。', fx: { skill: 5 } },
-  { id: 'social',   name: '社交局', ap: 1, stress: +6, desc: '人脉 +6。', fx: { network: 6 } },
-  { id: 'health',   name: '健身 / 就医', ap: 1, stress: -12, desc: '健康 +5。唯一的健康正向来源。', fx: { health: 5 } },
-  { id: 'family',   name: '陪家人 / 伴侣', ap: 1, stress: -8, desc: '关系线 +1，当年恢复斜率 +2。', fx: { family: 1 } },
-  { id: 'opensrc',  name: '开源 / 社区 / 内容', ap: 1, stress: +3, desc: '影响力 +6。影响力 ≥50 后开始反向给钱。', fx: { influence: 6 } },
-  { id: 'sidejob',  name: '兼职 / 副业', ap: 1, stress: +7, desc: '钱 +3 万。副业做满 3 年可转主线。', fx: { money: 3 } },
-  { id: 'rest',     name: '躺平（刷手机）', ap: 1, stress: -5, desc: '无收益。就是喘口气，不产生下一年效果。', fx: {} },
+  { id: 'overtime', name: '加班 / 接私活', ap: 1, stress: +6, desc: '按阶段计酬：学生兼职 1 万，在职接单 3 万，专业 +2。硬撑（紧绷）多耗压力，不加钱。', fx: { money: 3, skill: 2 } },
+  { id: 'study',    name: '系统学习', ap: 1, stress: +3, desc: '专业或表达 +5（× 专业系数 k）。', fx: { skill: 5 } },
+  { id: 'social',   name: '社交局', ap: 1, stress: +4, desc: '人脉 +6。', fx: { network: 6 } },
+  { id: 'exercise', name: '体育锻炼', ap: 1, stress: -8, desc: '跑步、打球、健身。出汗是最便宜的回血。', fx: { health: 6 } },
+  { id: 'health',   name: '体检 / 就医', ap: 1, stress: -4, desc: '做一次全面健康管理：体检、复查、遵医嘱休养。健康 +8。', fx: { health: 8 }, cash: -0.2 },
+  { id: 'family',   name: '陪家人 / 伴侣', ap: 1, stress: -10, desc: '关系线 +1。', fx: { family: 1 } },
+  { id: 'opensrc',  name: '开源 / 社区 / 内容', ap: 1, stress: +2, desc: '影响力 +6。影响力 ≥50 且有开源/社区/内容项目时，可建立变现来源：每年 +2 万（按项目类型：赞助 / 稿酬 / 合作收入），≥80 后可升级到 +4 万；连续 3 个可经营年不经营会暂停；影响力回落时收益随档位变化。结算时单独列出。', fx: { influence: 6 } },
+  { id: 'sidejob',  name: '兼职 / 副业', ap: 1, stress: +5, desc: '钱 +3 万。副业做满 3 年可转主线。', fx: { money: 3 } },
+  { id: 'rest',     name: '躺平（刷手机）', ap: 1, stress: -6, desc: '无收益。就是喘口气，不产生下一年效果。', fx: {} },
 ];
 
 // v1.4.2 (Allen 2026-11-21 16:06 补充 B)：考证系统。
@@ -243,7 +244,7 @@ const YEAR_EVENTS = [
     { text: '先谈清楚再接', fx: { express: 2, stress: 2 }, omen: '你问了一句“这个算谁的”，会议室安静了两秒。' },
     { text: '拒绝，守住边界', fx: { network: -1, stress: -2 }, omen: '你说完“手头的事还没做完”，负责人点了点头，没再说什么。' },
   ]},
-  { id: 'ev-rent', minTurn: 4, requires: { housing: 'rent' }, title: '房东提出续租涨价', body: '租约还有一个月到期。房东提出新合同每月涨租 800 元。你可以续租、寻找更远的房子，或者与合租室友商量重新分摊费用。', options: [
+  { id: 'ev-rent', minTurn: 5, requires: { housing: 'rent' }, title: '房东提出续租涨价', body: '租约还有一个月到期。房东提出新合同每月涨租 800 元。你可以续租、寻找更远的房子，或者与合租室友商量重新分摊费用。', options: [
     { text: '续租，省得折腾', fx: { money: -1, stress: 2 }, omen: '签完新合同的那个晚上，你算了一下存款。' },
     { text: '搬去远一点的地方', fx: { money: -0.5, stress: 5 }, omen: '新家的通勤多 40 分钟，你开始在地铁上看书。' },
     { text: '跟室友商量重新分摊', fx: { stress: 2, network: 1 }, omen: '你们在客厅开了个小会，算了一晚上账。' },
@@ -750,9 +751,41 @@ const RETIREMENT_ACTIVITIES = [
 // 的办法（条件见 game.js attemptHiddenUnlock）。不是所有点子都给
 // 达成：要看条件与可行性。
 const HIDDEN_PLOTS = [
-  { id: 'internet', name: '能登陆外网', desc: '解锁后，年屏多一条信息渠道：外网。', cluesNeeded: 3 },
+  { id: 'internet', name: '能登陆外网', desc: '解锁后，年屏多一个 AI 助手选项：能用 Muse / ChatGPT 这类工具（订阅制，按年付费），写代码、查文档、写材料都快一截。2023 年起可用。', cluesNeeded: 3 },
 ];
 
+// v1.4.4：国家助学贷款年度最高额度（万元，表驱动，查表不用 if-else 链）。
+// 来源：设计文档 r7 P0-A（ChatGPT r6 提供、r7 逐年复核；教育部公开政策）。
+// 2025–2026 沿用已核实政策；2027 年及以后按游戏架空未来规则，沿用 2 万。
+// 额度是“年度最高可贷”，不是保证获批；贷款优先用于学费与住宿，生活费
+// 只能从超出部分出——游戏现金是简化余额，卡面与文档必须披露这一点。
+const STUDENT_LOAN_TABLE = [
+  { untilYear: 2013, amount: 0.6 },
+  { untilYear: 2020, amount: 0.8 },
+  { untilYear: 2022, amount: 1.2 },
+  { untilYear: 2023, amount: 1.6 },
+  { untilYear: Infinity, amount: 2.0 },
+];
+
+// v1.4.4：开源变现档位（万元/年）。tier 1（影响力 50–79）+2 万；
+// tier 2（影响力 ≥80）+4 万 = 赞助 2 万 + 咨询 2 万（两种收入，分开结算）。
+const OSS_TIER_INCOME = {
+  1: { sponsorship: 0, consulting: 2, total: 2 },
+  2: { sponsorship: 2, consulting: 2, total: 4 },
+};
+
+// v1.4.4：AI 助手订阅年费（万元/年）。0.5 万 = 学生兼职 1 个 AP 收入的一半。
+const AI_SUB_PRICE = 0.5;
+// v1.4.4：AI 订阅的年代门禁——游戏年份 ≥2023 才出现订阅卡。
+const AI_SUB_MIN_YEAR = 2023;
+
+// v1.4.4：通用年（年屏提供系统学习/考证学习/开源行动入口的年份）。
+// 特殊年（T5/T6/T9/T12/T14/T16/T18）年屏不提供这些入口——
+// 这是代码事实（certHtml / yearActionButtons 只在通用年路径调用），
+// 不是按回合号硬编码的规则；判定函数在 engine.js（isActionableYear /
+// isAvailableLearningYear），以年屏实际提供的入口为准。
+const SPECIAL_TURNS = [5, 6, 9, 12, 14, 16, 18];
+
 if (typeof module !== 'undefined') {
-  module.exports = { DIFFICULTIES, OBSESSIONS, FAMILIES, TAG_KEYWORDS, ACTIONS, CERTS, CERT_HOURS_PER_AP, YEAR_EVENTS, T1_MAJORS, GAOKAO_REGIONS, GAOKAO_DEFAULT_REGION, MAJOR_LINE_OFFSETS, MAJOR_LINE_DEFAULT_OFFSET, T5_JOBS, ABROAD_COST, MAJOR_CATS, MAJOR_CAT_NAMES, CIVIL_EXAM, T9_SLICE, VENTURE_ARCHETYPES, THEME_KEYWORDS, NPCS, SECTORS, SECTOR_DISPLAY, EN_INTERVIEW_QUESTIONS, RETIREMENT_CATEGORIES, RETIREMENT_ACTIVITIES, HIDDEN_PLOTS };
+  module.exports = { DIFFICULTIES, OBSESSIONS, FAMILIES, TAG_KEYWORDS, ACTIONS, CERTS, CERT_HOURS_PER_AP, YEAR_EVENTS, T1_MAJORS, GAOKAO_REGIONS, GAOKAO_DEFAULT_REGION, MAJOR_LINE_OFFSETS, MAJOR_LINE_DEFAULT_OFFSET, T5_JOBS, ABROAD_COST, MAJOR_CATS, MAJOR_CAT_NAMES, CIVIL_EXAM, T9_SLICE, VENTURE_ARCHETYPES, THEME_KEYWORDS, NPCS, SECTORS, SECTOR_DISPLAY, EN_INTERVIEW_QUESTIONS, RETIREMENT_CATEGORIES, RETIREMENT_ACTIVITIES, HIDDEN_PLOTS, STUDENT_LOAN_TABLE, OSS_TIER_INCOME, AI_SUB_PRICE, AI_SUB_MIN_YEAR, SPECIAL_TURNS };
 }

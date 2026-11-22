@@ -84,11 +84,19 @@ function loadGame(slot) {
     if (!raw) return null;
     const s = JSON.parse(raw);
     if (!s || s.version !== VERSION) return null;
-    return migrateSave(s);
+    // v1.4.4：迁移即保存——迁移改了状态就同一加载内落盘，否则两次
+    // 加载之间没有手动保存会重复追加迁移记录。
+    const before = JSON.stringify(s);
+    migrateSave(s);
+    if (JSON.stringify(s) !== before) saveGame(s);
+    return s;
   } catch (e) {
     return null;
   }
 }
+
+// v1.4.4 (P0-3)：T4 住房迁移标注，文案一字不差。
+const RENT_MIGRATION_NOTE = 'T4 迁移：住房状态由租房恢复为宿舍（旧存档房东事件已结算，不追溯）。';
 
 // ---- v1.4: 旧存档迁移层 ----
 // 只补分类、不发明数值：缺失的字段按“未定”标记，由 UI 或后续流程
@@ -114,7 +122,36 @@ function migrateSave(s) {
     s.flags.jobProfile = { employerType: 'unknown', sector: 'education', sectorName: '教培', subsector: null, policyExposure: false, salaryAnnual: null, startTurn: 5 };
     s.flags.subsectorMissing = true;
   }
+  // v1.4.4 (P0-3 / P0-D)：T4 住房迁移。v1.4.3 的 enterYear 在 turn === 4
+  // 时无条件把 housing 翻成 'rent'，导致在读玩家 T4 就变成租房、开始
+  // 吃房东事件；v1.4.4 删了那行翻转。旧存档按白名单回滚：同时满足
+  // 仍在读、未签 B 卡、housing 为 rent、无搬出/出国记录的，才恢复为
+  // dorm。已结算的房东事件不追溯、不退钱（v1.4.3 存档不记录每年事件
+  // 选择，精确补偿不可能；理论上限 1 万 × 自 T4 起的年数）。
+  // 幂等：flags.rentMigrationDone；loadGame 在迁移后立即 saveGame
+  // （迁移即保存），两次加载之间没有手动保存也不会重复追加。
+  // 迁移后仍在读期间不再触发 ev-rent；签工作后 housing 重新变 rent
+  // 时正常触发（signT5 本来就写 rent）。yearlyLog 保持原样，只追加
+  // 这一条迁移记录（文案一字不差）。
+  if (!s.flags.rentMigrationDone && s.flags.housing === 'rent' && isEnrolledForMigration(s)) {
+    s.flags.housing = 'dorm';
+    s.flags.rentMigrationDone = true;
+    s.yearlyLog = s.yearlyLog || [];
+    s.yearlyLog.push({ turn: s.turn, type: 'migration', text: RENT_MIGRATION_NOTE });
+  }
   return s;
+}
+
+// v1.4.4：迁移白名单用的“仍在读”。出国路径不算在读（无搬出/出国
+// 记录）；临床 T5 方向已定、T6 未签工作仍算在读；T5 是毕业选择年，
+// 未签 B 卡前仍住宿舍。T6 及以后无 B 卡且非临床/非出国/非读研的，
+// 是毕业待业/gap 年，不在白名单里。
+function isEnrolledForMigration(s) {
+  const fl = s.flags || {};
+  if (fl.abroad) return false;
+  if (fl.clinicalPath && !(s.commitments && s.commitments.B)) return true;
+  if (s.commitments && s.commitments.B) return false;
+  return (s.turn || 0) <= 5;
 }
 
 function clearSave(slot) {
@@ -141,7 +178,8 @@ function importCode(code) {
     if (checksum(payload) !== m[1]) return { ok: false, error: '校验失败：存档码可能被改过或复制不完整。' };
     const s = JSON.parse(payload);
     if (!s || s.version !== VERSION) return { ok: false, error: '存档版本不对。' };
-    return { ok: true, state: migrateSave(s) };
+    migrateSave(s); // 导入无确认/预览阶段：迁移随确认导入落盘（doImport 立即 autosave）
+    return { ok: true, state: s };
   } catch (e) {
     return { ok: false, error: '存档码读不出来：' + e.message };
   }
@@ -180,12 +218,17 @@ function pressureTier(stress) {
   return { id: 'overflow', name: '溢出', color: 'red' };
 }
 
-// Yearly settlement: baseline work costs +4 stress, actions already applied,
+// Yearly settlement: baseline work costs +3 stress, actions already applied,
 // then natural recovery (difficulty), debt accrual / repayment.
+// v1.4.4: tense health −2, break health −6; steady-tier passive recovery
+// +1/yr, only when health <85 (cap 85), computed AFTER all deductions
+// (tier / Debt / overflow / somatization) — and only on the final steady
+// tier. 85 is the passive-recovery cap, NOT a health soft cap: exercise
+// +6 / medical +8 are not capped by 85; health can still reach 100.
 function settleYear(state, diff) {
   const a = state.attrs;
   const before = { ...a };
-  a.stress += 4; // 主线工作基线消耗
+  a.stress += 3; // 主线工作基线消耗（v1.4.4：+4 → +3）
   a.stress += diff.recovery; // 年度自然恢复（负数 = 恢复）
   // v1.0 D 断亲：压力恢复 −3/年——恢复量少 3 点，不是压力 +3 的另一种
   // 写法（效果上就是每年结算时压力比正常多 3 点，但语义是恢复变差）。
@@ -198,9 +241,9 @@ function settleYear(state, diff) {
   if (tier.id === 'tense' || tier.id === 'break') {
     a.debt = Math.min(5, a.debt + 1);
   }
-  if (tier.id === 'tense') a.health -= 3;
+  if (tier.id === 'tense') a.health -= 2;
   if (tier.id === 'break') {
-    a.health -= 8;
+    a.health -= 6;
     state.flags.nextYearApPenalty = 1; // 次年 AP −1（强制休整）
   }
   if (a.debt >= 3) a.health -= 2 * a.debt; // Debt 从第 3 年起计息
@@ -215,6 +258,10 @@ function settleYear(state, diff) {
     a.health -= 20;
     state.yearlyLog.push({ turn: state.turn, type: 'somatize', text: 'Debt 到顶了：躯体化事件。强制 −2 AP、健康 −20。那次住院之后，你开始重新算账。' });
   }
+  // v1.4.4：稳档被动恢复 +1/年，仅当扣完后仍处稳档且健康 <85（封顶 85）。
+  // 顺序固定：先算档位与 Debt/溢出/躯体化全部扣血，再算被动恢复；被动恢复
+  // 不抵消当年的扣血，只在扣完后满足条件时加 1。
+  if (tier.id === 'calm' && a.health < 85) a.health = Math.min(85, a.health + 1);
   a.health = Math.max(0, Math.min(100, a.health));
   a.stress = Math.max(0, a.stress);
   // v1.0 D 断亲：家庭线永久归零——结算时锁死，任何加家庭线的行动
@@ -854,6 +901,10 @@ function startVenture(state, text, archetype, opts) {
     return { ok: false, error: `启动要 ${cost} 万，你现在只有 ${a.money} 万。先攒钱（兼职 / 副业），或者先做免费验证。` };
   }
   a.money -= cost;
+  // v1.4.4 (r5 规则 1)：同项目同种同年只结算一次的前提——创业创建时
+  // 若已有同种 OSS 变现来源，绑到同一个 projectId 上（先建渠道记录
+  // 在来源记录里，永不改写）。不匹配 → 各自独立结算。
+  bindVentureToOss(state, v);
   state.ventures.push(v);
   return { ok: true, venture: v };
 }
@@ -1228,6 +1279,504 @@ function kindnessSource(state, meta) {
   return { kind: 'stranger', npcId: 'community', label: '社区服务中心的工作人员' };
 }
 
+// ---- v1.4.4：住房推导、家庭打钱/助学贷款、OSS 变现、AI 订阅、年初金钱结算 ----
+// 全部是纯逻辑（不碰 DOM、不碰 G），供 game.js 的年屏调用、供测试直接断言。
+
+// C2：住房显示按实际人生路径与在读状态推导，删除“turn > T4 = 毕业”
+// 的统一判据。代码里没有独立的“在读”字段，从学历分支 / 当前职业 /
+// 阶段标志推导；推导不出时按“在读”处理（宁可多显示一学期宿舍，
+// 也不把在读玩家错标成毕业）。
+function isEnrolled(s) {
+  const fl = s.flags || {};
+  if (fl.abroad && !(s.commitments && s.commitments.B)) return false; // 海外路径单独列
+  if (fl.gradSchool) return true; // 读研在读（游戏内无读研毕业节点）
+  if (fl.clinicalPath && !(s.commitments && s.commitments.B)) return true; // 临床 T5 方向、T6 未签工作
+  if (s.commitments && s.commitments.B) return false; // 已签工作
+  return (s.turn || 0) <= 5; // T2–T5：本科在读（含 T5 毕业选择年，签工作前仍住宿舍）
+}
+
+// C2：年屏住房语义。overseas 不满足 home 执念指标的住房项（engine.js
+// obsessionScore 只认 dorm/rent）；回国后按实际住处重算。
+// 已知局限：overseas 是地点、不是居住稳定性；当前出国路径 T7 即回
+// （短期），若以后出现长期海外路径再议。
+function housingDisplay(s) {
+  const fl = s.flags || {};
+  if (fl.housing === 'overseas' || (fl.abroad && !(s.commitments && s.commitments.B))) return '海外住宿';
+  if (fl.housing === 'rent') {
+    // v1.4.4 Q7：在读但已搬出（不住宿舍）也显示租房，不因在读被改回宿舍。
+    if (isEnrolled(s)) return '租房';
+    const working = fl.employment === 'employed' || fl.employment === 'startup' || fl.employment === 'freelance';
+    return working ? '租房' : '继续租房';
+  }
+  return isEnrolled(s) ? '宿舍' : '暂住家里';
+}
+
+// Q9：国家助学贷款金额（万元），按触发年的游戏年份查表。
+// 表驱动（STUDENT_LOAN_TABLE，data.js），不写 if-else 链。
+function loanAmountForYear(year) {
+  const table = (typeof STUDENT_LOAN_TABLE !== 'undefined') ? STUDENT_LOAN_TABLE : [
+    { untilYear: 2013, amount: 0.6 }, { untilYear: 2020, amount: 0.8 },
+    { untilYear: 2022, amount: 1.2 }, { untilYear: 2023, amount: 1.6 },
+    { untilYear: Infinity, amount: 2.0 },
+  ];
+  for (let i = 0; i < table.length; i++) {
+    if (year <= table[i].untilYear) return table[i].amount;
+  }
+  return 2.0;
+}
+
+// 游戏年份 = 高考年 + 回合 − 1（era.js calendarYearForTurn）。
+// 旧存档/测试存档没有 flags.era 时，用出身年份回退。
+function gameYearForTurn(s, turn) {
+  const era = s.flags && s.flags.era;
+  if (era && era.examYear) return era.examYear + turn - 1;
+  if (s.origin && s.origin.birthYear) return s.origin.birthYear + 17 + turn;
+  return 2010 + turn;
+}
+
+// §4：打钱事件与贷款事件的触发年，开局时由种子固定（hashRoll，
+// FNV-1a，不动 G.rng——omen 统计 708/1100 = 0.6436 不得变）。
+// 两把钥匙只定年份、不定路径：路径开局即定——孤儿只走贷款，
+// 非孤儿只走打钱（r7 P0-C）。
+function familyGiftTurn(seed) { return 2 + Math.floor(hashRoll(seed, 0, 'family-gift') * 3); }
+function orphanLoanTurn(seed) { return 2 + Math.floor(hashRoll(seed, 0, 'orphan-loan') * 3); }
+
+// §4 (r5 规则 4)：打钱事件的捐赠人必须来自真实记录，绝不编造。
+// model → 爸妈；absentFather → 妈妈；absentMother → 爸爸；
+// absentBoth → 奶奶（出身卡本身写明“你跟着奶奶长大”“奶奶是你真正
+// 的监护人”）；orphan → 无（走贷款路径）；npd → 仅 E4 有触发（Q1），
+// 其他 E 档无触发。断亲 → 无触发。返回 null = 不触发。
+function familyGiftDonor(s) {
+  const fl = s.flags || {};
+  if (fl.estranged) return null;
+  const key = s.origin && s.origin.familyKey;
+  const tier = s.origin && s.origin.econ && s.origin.econ.tier;
+  if (key === 'model') return { donor: '爸妈', key: 'model' };
+  if (key === 'absentFather') return { donor: '妈妈', key: 'absentFather' };
+  if (key === 'absentMother') return { donor: '爸爸', key: 'absentMother' };
+  if (key === 'absentBoth') return { donor: '奶奶', key: 'absentBoth' };
+  if (key === 'npd') return tier === 'E4' ? { donor: '爸妈', key: 'npd', conditional: true } : null;
+  return null;
+}
+
+// §4 (r5 规则 4)：接受打钱时的家庭线变化——确定性表，只有两行 +1
+// （model+爸妈、absentBoth+奶奶）；NPD+E4 接受 → −1（Q1）；其余
+// 一切不清楚的 → 0。捐赠人已确认 ≠ 安全关系记录。
+function familyGiftLineDelta(s, donor) {
+  if (!donor) return 0;
+  if (donor.key === 'npd' && donor.conditional) return -1;
+  if (donor.key === 'model' && donor.donor === '爸妈') return 1;
+  if (donor.key === 'absentBoth' && donor.donor === '奶奶') return 1;
+  return 0;
+}
+
+// §4 (P0-2)：supportCash 的同一局读数。断亲读 0 与开局常量读数是
+// 同一条函数分支（era.js supportCash 的 estranged 参数），不是两处
+// 各写死的 0。
+function supportCashFor(s) {
+  if (!s.origin) return 0;
+  return supportCash(s.origin.econ, s.origin.familyKey, !!(s.flags && s.flags.estranged));
+}
+
+// §5/§6：可经营年 / 可用学习年 = 该年年屏是否提供开源（或系统学习/
+// 考证学习）入口。权威记录是 flags.actionableYears[turn]（通用年屏
+// 渲染时写入）；旧存档无记录时回退到回合号规则：T2 起的通用年。
+// 特殊年（T5/T6/T9/T12/T14/T16/T18）年屏不提供这些入口——这是代码
+// 事实（certHtml / yearActionButtons 只在通用年路径调用），不是按
+// 回合号硬编码的规则。
+function isActionableYear(s, turn) {
+  const fl = s.flags || {};
+  if (fl.actionableYears && typeof fl.actionableYears[turn] !== 'undefined') return !!fl.actionableYears[turn];
+  const specials = (typeof SPECIAL_TURNS !== 'undefined') ? SPECIAL_TURNS : [5, 6, 9, 12, 14, 16, 18];
+  return turn >= 2 && specials.indexOf(turn) === -1;
+}
+function isAvailableLearningYear(s, turn) {
+  const fl = s.flags || {};
+  if (fl.learningYears && typeof fl.learningYears[turn] !== 'undefined') return !!fl.learningYears[turn];
+  return isActionableYear(s, turn);
+}
+
+// §5：影响力档位。50–79 → tier 1；≥80 → tier 2；<50 → 无收益。
+function ossTierFor(influence) {
+  if (influence >= 80) return 2;
+  if (influence >= 50) return 1;
+  return 0;
+}
+// §5：档位金额（万元/年），按收入种拆分。tier 1 全是咨询 2 万；
+// tier 2 = 赞助 2 万 + 咨询 2 万。
+function ossTierIncome(tier) {
+  const table = (typeof OSS_TIER_INCOME !== 'undefined') ? OSS_TIER_INCOME : {
+    1: { sponsorship: 0, consulting: 2, total: 2 },
+    2: { sponsorship: 2, consulting: 2, total: 4 },
+  };
+  return table[tier] || { sponsorship: 0, consulting: 0, total: 0 };
+}
+// §5：变现来源的收入种文案（按 baseKind，不统一写“开源项目赞助”）。
+function ossIncomeKindWord(baseKind) {
+  if (baseKind === 'content') return '稿酬/内容合作';
+  if (baseKind === 'community') return '项目合作/社区服务相关收入';
+  return '开源项目赞助/维护合作';
+}
+// §5：变现资格 = 影响力达标 ∧ 有项目记录（做过开源/社区/内容行动）
+// ∧ 该档位尚未建立来源。
+function ossQualifies(s) {
+  const fl = s.flags || {};
+  if (!fl.ossIncome) return ossTierFor((s.attrs && s.attrs.influence) || 0) > 0 && (fl.ossCount || 0) >= 1;
+  return false;
+}
+// §5：当年应发的 OSS 收入。档位跟当前影响力走（上限 = 已确认档位）；
+// <50 暂停（来源保留）；连续 3 个可经营年未经营 → 暂停。
+// 两个暂停原因独立、须分别列出；可同时成立；收入仍为 0。
+function ossIncomeForYear(s, turn) {
+  const fl = s.flags || {};
+  const inc = fl.ossIncome;
+  if (!inc) return null;
+  const influence = (s.attrs && s.attrs.influence) || 0;
+  const reasons = [];
+  if (influence < 50) reasons.push('influence');
+  if ((fl.ossIdleActionableYears || 0) >= 3) reasons.push('idle');
+  if (reasons.length) return { sponsorship: 0, consulting: 0, total: 0, paused: true, reasons, tier: 0 };
+  const tier = Math.min(inc.tier, ossTierFor(influence));
+  const amt = ossTierIncome(tier);
+  return { sponsorship: amt.sponsorship, consulting: amt.consulting, total: amt.total, paused: false, reasons: [], tier };
+}
+
+// §5 (r5 规则 2)：封存 turn−1 年的维护结果。只在进入新年时跑一次，
+// 由 flags.ossMaintenanceSettledTurn 守卫（独立于 annualMoneyTurn——
+// annualMoneyTurn 守的是本年钱结算，不是去年维护计数，绝不共用）。
+// 上一年可经营 + 未做开源行动 → +1；做了行动 → 清零并更新
+// lastActiveTurn；上一年无入口 → 计数不变（不计也不清）。
+// 特殊年也封存（封存结果是“计数不变”，照样写）。
+// 旧存档没有逐年记录时：无证据不加计数，只写封存标记。
+function sealOssMaintenance(s, turn) {
+  const fl = s.flags = s.flags || {};
+  const prev = turn - 1;
+  if (fl.ossMaintenanceSettledTurn === prev) return { sealed: false, already: true };
+  let count = fl.ossIdleActionableYears || 0;
+  let prevActionable = false;
+  let prevDidOss = false;
+  if (fl.ossIncome) {
+    prevActionable = isActionableYear(s, prev);
+    prevDidOss = !!(fl.ossActionTurns && fl.ossActionTurns[prev]);
+    if (prevActionable) {
+      if (prevDidOss) { count = 0; fl.ossIncome.lastActiveTurn = prev; }
+      else count += 1;
+    }
+  }
+  fl.ossIdleActionableYears = count;
+  fl.ossMaintenanceSettledTurn = prev;
+  return { sealed: true, count, prevActionable, prevDidOss };
+}
+
+// §5 (r5 规则 1)：同项目同种同年收入取 max。OSS 在年初已付 ossPaid，
+// 创业在年末实际到账 ventureRealized——后建业务只补差额。
+// 创业预期 4 万但实际到账 0 → 不补；实际 1 万 → 不补（max(2,1)=2）；
+// 实际 4 万 → 补 2 万。验收看玩家最终余额，不只看结算日志。
+function ossMaxTopUp(ossPaid, ventureRealized) {
+  return Math.max(0, Math.round(((ventureRealized || 0) - (ossPaid || 0)) * 10) / 10);
+}
+// §5 (r5 规则 1)：创业收入归属到 OSS 的哪个收入种。
+// ai-tool → 咨询；content → 赞助；opensrc 不产生现金；
+// ecommerce / service 等无法按种拆分 → null（走规则 1 第 5 条：
+// 先建渠道单一归属 + 建第二家前警告）。
+function ventureIncomeKind(archId) {
+  if (archId === 'ai-tool') return 'consulting';
+  if (archId === 'content') return 'sponsorship';
+  return null;
+}
+// §5：创业原型与 OSS 变现来源的 baseKind 是否同项目。
+// opensrc 行动 ↔ opensrc 创业 / ai-tool 创业（公开做的 AI 工具）；
+// content 行动 ↔ content 创业；community 行动没有对应创业原型，
+// 永不绑定。
+function ossKindMatches(archId, baseKind) {
+  if (baseKind === 'content') return archId === 'content';
+  if (baseKind === 'opensrc') return archId === 'opensrc' || archId === 'ai-tool';
+  return false;
+}
+// §5 (r5 规则 1 第 5 条)：建第二家同源业务前的警告文案（ChatGPT
+// 限定措辞，不写“预计增量为 0”）。
+function ossOverlapWarningFor(s, archId) {
+  const fl = s.flags || {};
+  const inc = fl.ossIncome;
+  if (!inc) return null;
+  if (!ossKindMatches(archId, inc.baseKind)) return null;
+  return '当前无法独立核算两条业务的重叠收益。为防止重复结算，同源收益暂按先建立渠道计算；后续业务可能产生的额外收益不会自动叠加。';
+}
+// §5：创业创建时绑定项目 id（同项目同种同年只结算一次的前提）。
+// 返回绑定的 projectId 或 null。先建渠道记录在来源记录里，永不改写。
+function bindVentureToOss(s, venture) {
+  const fl = s.flags || {};
+  const inc = fl.ossIncome;
+  if (!inc || !venture) return null;
+  if (!ossKindMatches(venture.archetype, inc.baseKind)) return null;
+  venture.projectId = inc.projectId;
+  venture.incomeChannel = 'oss-first';
+  return inc.projectId;
+}
+// §5：OSS 来源建立时，若已有同种创业在跑，把来源绑到该项目上
+// （创业先建，OSS 后建——同一 max 算法，双向都适用）。
+function bindOssToVenture(s) {
+  const fl = s.flags || {};
+  const inc = fl.ossIncome;
+  if (!inc) return null;
+  const v = (s.ventures || []).find((x) => (x.status === 'active' || x.status === 'running') && ossKindMatches(x.archetype, inc.baseKind));
+  if (!v) return null;
+  if (!v.projectId) v.projectId = 'v-' + v.id;
+  inc.projectId = v.projectId;
+  v.incomeChannel = 'venture-first';
+  return v.projectId;
+}
+
+// §6：AI 订阅状态。flags.aiSub = { paidForTurn, benefitValidTurn,
+// autoRenew, pendingNextAvailable }。paidForTurn = 最后付过费的年份；
+// benefitValidTurn = 权益有效的年份；autoRenew = 已授权下年自动续费；
+// pendingNextAvailable = 已登记“在下一个可用学习年启用订阅”。
+// 订阅只在已解锁外网时生效：与 game.js 的 internetUnlocked 同义
+// （开局解锁：bg.trading 或 E3/E4；或已集齐 3 条线索）。engine.js
+// 的结算逻辑自带此判定，不依赖 game.js 的加载顺序。正常流程里
+// autoRenew 为真即已解锁，此处是防呆：未解锁时不扣费、授权保留。
+function aiSubInternetUnlocked(s) {
+  const o = s.origin || {};
+  if (o.bg && o.bg.trading) return true;
+  const tier = o.econ && o.econ.tier;
+  if (tier === 'E3' || tier === 'E4') return true;
+  return !!((s.flags.hiddenPlots || {}).internet || {}).unlocked;
+}
+
+function aiSubOf(s) {
+  const fl = s.flags = s.flags || {};
+  if (!fl.aiSub) fl.aiSub = { paidForTurn: null, benefitValidTurn: null, autoRenew: false, pendingNextAvailable: false };
+  return fl.aiSub;
+}
+// §6：权益当且仅当 benefitValidTurn === 当前回合。
+function aiSubBenefit(s, turn) {
+  return aiSubOf(s).benefitValidTurn === turn;
+}
+// §6：AI 订阅年费（万元/年）。
+function aiSubPrice() { return (typeof AI_SUB_PRICE !== 'undefined') ? AI_SUB_PRICE : 0.5; }
+// §6：游戏年份 ≥2023 才出现订阅卡（2022 是过渡年，不开放）。
+function aiSubEraOpen(s, turn) {
+  const minYear = (typeof AI_SUB_MIN_YEAR !== 'undefined') ? AI_SUB_MIN_YEAR : 2023;
+  return gameYearForTurn(s, turn) >= minYear;
+}
+// §6 (r5 规则 3)：下一年自动续费 Y 万的预告——打钱卡/贷款卡上的净额行
+// 用。willCharge = 授权 ∧ 可用学习年 ∧ 年代已开 ∧ ② 之后现金 ≥0.5 万。
+function aiSubRenewalPreview(s, turn, cashAfterCard) {
+  const sub = aiSubOf(s);
+  const authorized = sub.autoRenew || sub.pendingNextAvailable;
+  if (!authorized) return { willCharge: false, amount: 0 };
+  if (!aiSubInternetUnlocked(s)) return { willCharge: false, amount: 0 };
+  if (!isAvailableLearningYear(s, turn)) return { willCharge: false, amount: 0 };
+  if (!aiSubEraOpen(s, turn)) return { willCharge: false, amount: 0 };
+  if (sub.paidForTurn === turn) return { willCharge: false, amount: 0 };
+  if ((cashAfterCard || 0) < aiSubPrice()) return { willCharge: false, amount: 0 };
+  return { willCharge: true, amount: aiSubPrice() };
+}
+
+// §6 (r5 规则 3)：步骤 ⑤ 的扣费优先级表——每年新年、处理订阅之前
+// 按此顺序判定，一年最多一次扣费决策：
+//   已在本年付过（paidForTurn === turn）→ 不再扣费，权益有效；
+//     若 pendingNextAvailable 仍为真（本不应发生），已付优先，
+//     不扣费，清掉待启用授权。
+//   未付 ∧ 有授权（autoRenew 或 pendingNextAvailable）∧ 本年可学
+//     → 至多扣一次 0.5 万。
+//   未付 ∧ 有授权 ∧ 本年不可学 → 不扣费，授权保留。
+//   未付 ∧ 无授权 ∧ 本年可学 → 不自动扣费，可手动购买。
+//   未付 ∧ 任何授权 ∧ 无下一个可用年（终局）→ 不产生新的无效购买。
+// 扣费成功：更新 paidForTurn / benefitValidTurn、清
+// pendingNextAvailable、autoRenew = true；本年不再扣费。
+// 余额不足：不扣费、不给权益、保留授权（r5 规则 3 优先于 r4 的
+// auto-expire：授权保留，下一个可用学习年重试；玩家也可随时取消）、
+// 显示明确的余额不足提示；当年有钱 + 有真实学习机会时可手动重订。
+// 通知卡在 ⑥ 落盘之后弹出（写进 flags.aiRenewNotice，由年屏渲染），
+// 不得阻塞在 ⑤ 与 ⑥ 之间；⑤ 的扣费与到期判定自带幂等键
+// subRenewSettledTurn。
+function aiSubRenew(s, turn) {
+  const fl = s.flags;
+  const sub = aiSubOf(s);
+  if (fl.subRenewSettledTurn === turn) return { charged: false, already: true };
+  if (sub.paidForTurn === turn) {
+    if (sub.pendingNextAvailable) sub.pendingNextAvailable = false;
+    fl.subRenewSettledTurn = turn;
+    return { charged: false, already: true };
+  }
+  const authorized = sub.autoRenew || sub.pendingNextAvailable;
+  if (!authorized) { fl.subRenewSettledTurn = turn; return { charged: false }; }
+  // v1.4.4（r6 §6 末局）：进入 T18 且本年无可学习行动时，未兑现的
+  // pendingNextAvailable 授权失效，不带到终局结算之后。
+  if (turn === 18 && !isAvailableLearningYear(s, turn)) {
+    if (sub.pendingNextAvailable) sub.pendingNextAvailable = false;
+    fl.subRenewSettledTurn = turn;
+    return { charged: false, deferred: true, lapsed: true };
+  }
+  if (!isAvailableLearningYear(s, turn)) return { charged: false, deferred: true };
+  if (!aiSubInternetUnlocked(s)) return { charged: false, deferred: true };
+  if (!aiSubEraOpen(s, turn)) return { charged: false, deferred: true };
+  if ((s.attrs.money || 0) < aiSubPrice()) {
+    fl.aiRenewNotice = { turn, text: 'AI 订阅到期没钱续了，加成已停。' };
+    fl.subRenewSettledTurn = turn;
+    return { charged: false, failed: true, line: 'AI 订阅：余额不足，未续费，加成已停。' };
+  }
+  s.attrs.money = Math.round((s.attrs.money - aiSubPrice()) * 10) / 10;
+  sub.paidForTurn = turn;
+  sub.benefitValidTurn = turn;
+  sub.autoRenew = true;
+  sub.pendingNextAvailable = false;
+  fl.subRenewSettledTurn = turn;
+  return { charged: true, line: 'AI 订阅：自动续费 0.5 万，学习效率 +20%。' };
+}
+
+// §5 ④：年初发 OSS 收入。记录当年已付（定位 ④ 完成）；暂停时也记
+// 录（暂停原因随记录走）。已发过不重发。
+function ossIssueYearStart(s, turn) {
+  const fl = s.flags;
+  const inc = fl.ossIncome;
+  if (!inc) return null;
+  inc.paid = inc.paid || {};
+  if (inc.paid[turn]) return null;
+  const amt = ossIncomeForYear(s, turn);
+  inc.paid[turn] = { sponsorship: amt.sponsorship, consulting: amt.consulting, total: amt.total, paused: amt.paused, reasons: amt.reasons };
+  const kindWord = ossIncomeKindWord(inc.baseKind);
+  if (amt.paused) {
+    const reasonText = amt.reasons.map((r) => r === 'influence' ? '影响力不足（<50）' : '项目长时间未维护').join('、');
+    return { line: '开源变现：本年暂停（' + reasonText + '），收入 0 万。来源保留：' + kindWord + '。', paid: 0 };
+  }
+  if (amt.total > 0) s.attrs.money = Math.round(((s.attrs.money || 0) + amt.total) * 10) / 10;
+  return { line: '开源变现：' + kindWord + ' +' + amt.total + ' 万（赞助 ' + amt.sponsorship + ' 万、咨询 ' + amt.consulting + ' 万）。', paid: amt.total };
+}
+
+// 年初金钱结算（r6 P0-5 / r7 P0-B / r8 P0-D/P0-E / r8.1 §1）。
+// 执行序（步骤编号保留 r6，执行顺序如下）：
+//   ① 封存上一年度维护结果
+//   ③ 进入新年 + 占位写入 flags.annualMoneyClaimedTurn（立即落盘）
+//   ④ 发 OSS 收入
+//   ② 打钱卡/贷款卡（玩家选择，流程在此等待决定）
+//   ⑤ AI 续费检查（用步 ② 之后的现金判定）
+//   ⑥ 提交写入 flags.annualMoneyTurn
+// ③④⑤⑥ 是同一个结算块，② 是块内唯一等待玩家输入的异步点。
+// ③ 的 claim 与 ④ 的收入发放必须在同一帧内同步完成，claim 之后
+// 必然执行 ④。⑤ 的续费失败通知卡在 ⑥ 落盘之后弹出，不得阻塞在
+// ⑤ 与 ⑥ 之间；若 UI 限制必须阻塞，则 ⑤ 的扣费与到期判定自带幂等键
+// subRenewSettledTurn。
+// 重入三路：(a) annualMoneyTurn == 当前回合 → 跳过 ④/⑤；
+// (b) claimedTurn == 当前回合且 annualMoneyTurn != 当前回合 → 从中断
+// 处继续，不重发 OSS、不重扣续费；(c) 两者皆无 → 写 claim 继续。
+// 中断处由效果记录定位（④ 看当年 OSS 已付记录、⑤ 看 paidForTurn）。
+// ⑤ 的定位规则后加：此判定依赖手动订阅不得早于 ⑥——手动订阅按钮只
+// 在 ⑥ 之后（年屏）出现；若有人把订阅按钮移到行动之前，该判定立即
+// 误判（另有 subRenewSettledTurn 作 ⑤ 的完成记录，可靠得多）。
+function annualMoneySettle(s, turn, persist) {
+  const fl = s.flags = s.flags || {};
+  if (fl.annualMoneyTurn === turn) {
+    const lines = (fl.annualMoneyLines && fl.annualMoneyLines[turn]) || [];
+    return { status: 'done', lines };
+  }
+  if (fl.annualMoneyClaimedTurn === turn) return annualMoneyResume(s, turn, persist);
+  // (c) 未开始：①③④ 同步执行。
+  sealOssMaintenance(s, turn);
+  fl.annualMoneyClaimedTurn = turn;
+  const lines = [];
+  const oss = ossIssueYearStart(s, turn);
+  if (oss) lines.push(oss.line);
+  fl.annualMoneyLines = fl.annualMoneyLines || {};
+  fl.annualMoneyLines[turn] = lines;
+  if (persist) persist();
+  const card = step2CardFor(s, turn);
+  if (!card) return annualMoneyFinish(s, turn, persist, lines);
+  return { status: 'awaiting-card', card, lines };
+}
+
+function annualMoneyResume(s, turn, persist) {
+  const fl = s.flags;
+  const lines = (fl.annualMoneyLines && fl.annualMoneyLines[turn]) || [];
+  // ④ 定位：当年 OSS 已付记录存在 → ④ 已完成；无 OSS 来源 → ④ 无事可做。
+  // claim 已写但 ④ 未执行（只可能在 claim 写后、④ 执行前中断；同步
+  // 实现里这一支基本走不到，留作防呆）：补发 ④。
+  const ossDone = !fl.ossIncome || !!(fl.ossIncome.paid && fl.ossIncome.paid[turn]);
+  if (!ossDone) {
+    const oss = ossIssueYearStart(s, turn);
+    if (oss) lines.push(oss.line);
+    fl.annualMoneyLines = fl.annualMoneyLines || {};
+    fl.annualMoneyLines[turn] = lines;
+    if (persist) persist();
+  }
+  const card = step2CardFor(s, turn);
+  if (!card) return annualMoneyFinish(s, turn, persist, lines);
+  return { status: 'awaiting-card', card, lines };
+}
+
+// 步骤 ② 的卡：种子年才有；孤儿只走贷款，非孤儿只走打钱（r7 P0-C）。
+// Debt ≥4 → 贷款卡不触发（P1-7：年屏在种子年显示一次“负债已高，
+// 无法再贷”）；Debt = 3 → 卡面提示“接受后 Debt 到 4，距躯体化只差一步”。
+function step2CardFor(s, turn) {
+  const fl = s.flags || {};
+  const isOrphan = s.origin && s.origin.familyKey === 'orphan';
+  if (isOrphan) {
+    if (fl.orphanLoanStatus && fl.orphanLoanStatus !== 'undecided') return null;
+    if (turn !== orphanLoanTurn(s.seed)) return null;
+    if ((s.attrs && s.attrs.debt || 0) >= 4) return null;
+    return { kind: 'loan', amount: loanAmountForYear(gameYearForTurn(s, turn)), debtWarning: (s.attrs.debt || 0) === 3 };
+  }
+  if (fl.familyGiftStatus && fl.familyGiftStatus !== 'undecided') return null;
+  if (turn !== familyGiftTurn(s.seed)) return null;
+  const donor = familyGiftDonor(s);
+  if (!donor) return null;
+  const cap = supportCashFor(s);
+  if (cap < 1) return null;
+  return { kind: 'gift', donor, amount: Math.min(2, cap), lineDelta: familyGiftLineDelta(s, donor) };
+}
+
+// 步骤 ② 的选择：选择结果与数值变化同一次完整状态提交（状态 +
+// 现金 + Debt + 家庭线同批落盘，不得先存状态后存现金或反之）。
+// 调用方在返回后立即落盘（persist）。拒绝 → 按原现金走 ⑤。
+// 决定后继续 ⑤⑥（续费按步 ② 之后的现金判定）。
+function annualMoneyDecide(s, turn, choice, persist) {
+  const fl = s.flags;
+  const card = step2CardFor(s, turn);
+  if (!card) return { ok: false, error: 'no-card' };
+  const lines = (fl.annualMoneyLines && fl.annualMoneyLines[turn]) || [];
+  if (card.kind === 'gift') {
+    if (choice === 'accept') {
+      fl.familyGiftStatus = 'accepted';
+      s.attrs.money = Math.round(((s.attrs.money || 0) + card.amount) * 10) / 10;
+      if (card.lineDelta) s.attrs.family = Math.max(0, (s.attrs.family || 0) + card.lineDelta);
+      lines.push('家里打钱：+' + card.amount + ' 万' + (card.lineDelta ? '，家庭线 ' + (card.lineDelta > 0 ? '+' : '') + card.lineDelta : '') + '。');
+    } else {
+      fl.familyGiftStatus = 'declined';
+      lines.push('家里打钱：拒绝了这笔钱。');
+    }
+  } else {
+    if (choice === 'accept') {
+      fl.orphanLoanStatus = 'accepted';
+      s.attrs.money = Math.round(((s.attrs.money || 0) + card.amount) * 10) / 10;
+      s.attrs.debt = Math.min(5, (s.attrs.debt || 0) + 1);
+      lines.push('助学贷款：+' + card.amount + ' 万，Debt +1。');
+    } else {
+      fl.orphanLoanStatus = 'declined';
+      lines.push('助学贷款：拒绝了这笔贷款。');
+    }
+  }
+  fl.annualMoneyLines = fl.annualMoneyLines || {};
+  fl.annualMoneyLines[turn] = lines;
+  const done = annualMoneyFinish(s, turn, persist, lines);
+  done.card = card;
+  return done;
+}
+
+// 步骤 ⑤⑥：AI 续费检查（用步 ② 之后的现金判定）→ 提交写入
+// flags.annualMoneyTurn。续费失败通知（flags.aiRenewNotice）只写
+// 不弹，由年屏在 ⑥ 落盘之后渲染。
+function annualMoneyFinish(s, turn, persist, lines) {
+  const fl = s.flags;
+  const sub = aiSubRenew(s, turn);
+  if (sub.line) lines.push(sub.line);
+  fl.annualMoneyTurn = turn;
+  fl.annualMoneyLines = fl.annualMoneyLines || {};
+  fl.annualMoneyLines[turn] = lines;
+  if (persist) persist();
+  return { status: 'done', lines };
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { SAVE_KEY, META_KEY, blankAttrs, newRun, saveGame, loadGame, clearSave, saveKeyForSlot, exportCode, importCode, loadMeta, saveMeta, pressureTier, settleYear, sealDie, omenTrueClaim, omenMisleadingClaim, omenClaimsFor, offerTier, layoffChance, gambleChance, gambleChanceFrom, tierLabel, h5Level, fResilience, careSubjectFor, sealedCareSubject, estrangementScope, migrateSave, severancePay, obsessionScore, counterfactualFlips, postFailureMitigation, classifyVenture, nonVentureReason, startVenture, ventureChance, ventureThemes, resolveVentureYear, rewardText, majorAdmissionLine, bestReachableMajor, resolveAdmission, retirementAgeFor, retirementYearFor, hashRoll, npcReply, npcIntentOf, interviewEnFeedback, sanctuaryReply, kindnessSource, npcTrustOf, DRILL_TOPICS };
+  module.exports = { SAVE_KEY, META_KEY, blankAttrs, newRun, saveGame, loadGame, clearSave, saveKeyForSlot, exportCode, importCode, loadMeta, saveMeta, pressureTier, settleYear, sealDie, omenTrueClaim, omenMisleadingClaim, omenClaimsFor, offerTier, layoffChance, gambleChance, gambleChanceFrom, tierLabel, h5Level, fResilience, careSubjectFor, sealedCareSubject, estrangementScope, migrateSave, severancePay, obsessionScore, counterfactualFlips, postFailureMitigation, classifyVenture, nonVentureReason, startVenture, ventureChance, ventureThemes, resolveVentureYear, rewardText, majorAdmissionLine, bestReachableMajor, resolveAdmission, retirementAgeFor, retirementYearFor, hashRoll, npcReply, npcIntentOf, interviewEnFeedback, sanctuaryReply, kindnessSource, npcTrustOf, DRILL_TOPICS, RENT_MIGRATION_NOTE, isEnrolledForMigration, isEnrolled, housingDisplay, loanAmountForYear, gameYearForTurn, familyGiftTurn, orphanLoanTurn, familyGiftDonor, familyGiftLineDelta, supportCashFor, isActionableYear, isAvailableLearningYear, ossTierFor, ossTierIncome, ossIncomeKindWord, ossQualifies, ossIncomeForYear, sealOssMaintenance, ossMaxTopUp, ventureIncomeKind, ossKindMatches, ossOverlapWarningFor, bindVentureToOss, bindOssToVenture, aiSubOf, aiSubBenefit, aiSubPrice, aiSubEraOpen, aiSubRenewalPreview, aiSubRenew, ossIssueYearStart, annualMoneySettle, annualMoneyResume, step2CardFor, annualMoneyDecide, annualMoneyFinish };
 }

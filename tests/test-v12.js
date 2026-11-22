@@ -171,10 +171,10 @@ function endYearTo(next) {
   check('D-05 estranged: family 0, flag set, obsessionProgress +2', ctx('G.state.attrs.family') === 0 && ctx('G.state.flags.estranged') === true && ctx('G.state.flags.obsessionProgress') === 2 && ctx('G.state.flags.intimateRelationship') === 'single' && ctx('G.state.flags.familyBoundary') === 'estranged');
   click('year-next', '13');
   check('D-06 estranged: 陪伴行动还在，改叫“陪伴侣 / 朋友”', screenHtml().includes('陪伴侣 / 朋友'));
-  check('D-07 estranged: settleYear recovery is 3 worse (50 -> 55, not 52)', (() => {
+  check('D-07 estranged: settleYear recovery is 3 worse (50 -> 52, not 49)', (() => {
     ctx('G.state.attrs.stress = 50;');
     const r = ctx('settleYear(G.state, DIFFICULTIES.normal)');
-    return ctx('G.state.attrs.stress') === 55 && ctx('G.state.attrs.family') === 0;
+    return ctx('G.state.attrs.stress') === 52 && ctx('G.state.attrs.family') === 0;
   })(), 'stress=' + ctx('G.state.attrs.stress'));
 }
 {
@@ -195,11 +195,11 @@ function endYearTo(next) {
   check('D-10 limited contact: family clamped to 1, not 0', ctx('G.state.attrs.family') === 1 && ctx('G.state.flags.familyCapped') === true && ctx('G.state.flags.familyBoundary') === 'limited');
 }
 {
-  // Recovery without estrangement is the control: 50 -> 52.
+  // Recovery without estrangement is the control: 50 -> 49 (v1.4.4: +3 −4).
   t9State();
   ctx('G.state.attrs.stress = 50;');
   ctx('settleYear(G.state, DIFFICULTIES.normal)');
-  check('D-08 control: no estrangement, settleYear 50 -> 52', ctx('G.state.attrs.stress') === 52);
+  check('D-08 control: no estrangement, settleYear 50 -> 49', ctx('G.state.attrs.stress') === 49);
 }
 {
   t9State();
@@ -327,7 +327,9 @@ function endYearTo(next) {
   // was never sealed at T13 — seal it by hand, as the F tests do.
   ctx('G.state.sealed.H5 = { value: 1, omens: [] };');
   click('year-next', '16');
-  check('E-11 startup fail: cash zeroed then H5 L1 −15 (money −15), stress 75+15 = 90, health −20', ctx('G.state.attrs.money') === -15 && ctx('G.state.attrs.stress') === 90 && ctx('G.state.attrs.health') === 50, 'money=' + ctx('G.state.attrs.money') + ' stress=' + ctx('G.state.attrs.stress') + ' health=' + ctx('G.state.attrs.health'));
+  // v1.4.4：T15 结算稳档（压力 19）且健康 70 <85 → 被动 +1（70→71），
+  // T16 再 −20 得 51（旧期望 50 是 v1.4.3 无被动恢复时的值）。
+  check('E-11 startup fail: cash zeroed then H5 L1 −15 (money −15), stress 75+15 = 90, health −20', ctx('G.state.attrs.money') === -15 && ctx('G.state.attrs.stress') === 90 && ctx('G.state.attrs.health') === 51, 'money=' + ctx('G.state.attrs.money') + ' stress=' + ctx('G.state.attrs.stress') + ' health=' + ctx('G.state.attrs.health'));
   check('E-12 startup fail + H4 < 30: divorce fires (partner gone)', ctx('G.state.flags.relationship') === 'none' && ctx('G.state.flags.partnerGone') === true);
   check('E-13 T16 screen shows the E card: 没成 + exact chance and roll + 31 岁那年', screenHtml().includes('承诺兑现卡 · E') && screenHtml().includes('没成') && screenHtml().includes('精确成功率') && screenHtml().includes('这颗骰在你 31 岁那年掷出'));
   check('E-14 E lesson card recorded', ctx('G.state.lessons').some((l) => l.id === 'E'));

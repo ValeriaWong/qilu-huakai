@@ -441,11 +441,11 @@ function toT5Exam() {
   ctx(`applyAction('opensrc');`);
   check('V19-16b 开源行动：第二次只加 ossCount，不再重复给线索',
     ctx('G.state.flags.ossCount') === 2 && ctx('hiddenClues(G.state)') === 1);
-  // 信息渠道：同事/上司、开源社区、外网、体制内内部消息。
+  // 信息渠道：同事/上司、开源社区、体制内内部消息（外网已移出信息渠道，见 aiToolsHtml）。
   eraState({ birthYear: 1995, examYear: 2013, turn: 7 });
   ctx(`G.state.flags.employment = 'employed'; G.state.flags.jobProfile = { employerType: 'stable', sector: 'public', sectorName: '体制内' }; G.state.flags.ossCount = 1; G.state.origin.bg.trading = true;`);
-  check('V19-16c 信息渠道：体制内 + 开源 + 外网三条都在',
-    ctx('infoChannelsHtml(G.state)').includes('体制内内部消息') && ctx('infoChannelsHtml(G.state)').includes('开源社区') && ctx('infoChannelsHtml(G.state)').includes('外网'));
+  check('V19-16c 信息渠道：体制内 + 开源在，外网已移出（v1.4.4 §6）',
+    ctx('infoChannelsHtml(G.state)').includes('体制内内部消息') && ctx('infoChannelsHtml(G.state)').includes('开源社区') && !ctx('infoChannelsHtml(G.state)').includes('外网'));
   ordinary(7);
   check('V19-16d 信息渠道：普通家庭无业无开源无外网时只字不提外网',
     ctx('infoChannelsHtml(G.state)') === '' || !ctx('infoChannelsHtml(G.state)').includes('外网'));

@@ -582,6 +582,7 @@ function screenT1() {
       <p><b>征兆：</b>${h0 ? h0.omens.map((o) => esc(o.text)).join(' ') : ''}</p>
       ${tampered ? `<p class="warn">这颗骰在你出生那年掷出：${tamperFactors.system === 'online' ? '网上填报，账号密码在父母手里，' : '那年是现场填报，你爸去学校机房，'}第一志愿已经被改成了省内师范。截止前你还能自己改回来——坚持自己或谈判，就是改回来；听父母的，就是认了。</p>` : `<p>${h0 && h0.value >= 60 && !tamperFactors.parentsHaveAccount && s.origin.familyKey !== 'orphan' && s.origin.familyKey !== 'absentBoth' ? `${s.origin.familyKey === 'absentMother' ? '你爸' : '你妈'}天天念叨隔壁家孩子学了会计，话说得很重——但填报账号在你自己手里，改不了。` : '这一次，他们让你自己填。'}</p>`}
     </div>
+    ${aiToolsHtml(s)}
     ${eraYearCardHtml(s, 1)}
     <h2>你想报的专业</h2>
     <div class="card">
@@ -970,7 +971,11 @@ function certStudy(s, id) {
   const difficulty = found.stage ? found.stage.difficulty : c.difficulty;
   s.ap -= 1;
   s.flags.certHours = s.flags.certHours || {};
-  s.flags.certHours[id] = certHours(s, id) + certEffectiveHours(CERT_HOURS_PER_AP, certTalentK(s));
+  // v1.4.4：AI 订阅加成——考证学习 1 AP = 600 有效小时（500 × 1.2，
+  // 只乘一次；判定直接读累计小时，绝不二次 ×1.2）。未订阅基数与
+  // 取整不变。加成只作用于订阅后执行的行动，不追溯已执行的部分（P0-F）。
+  const rawHours = aiSubBenefit(s, s.turn) ? Math.round(CERT_HOURS_PER_AP * 1.2) : CERT_HOURS_PER_AP;
+  s.flags.certHours[id] = certHours(s, id) + certEffectiveHours(rawHours, certTalentK(s));
   s.yearActions = s.yearActions || [];
   s.yearActions.push('考证学习：' + (found.stage ? c.name + '·' + found.stage.name : c.name));
   if (s.flags.certHours[id] >= difficulty) {
@@ -1006,7 +1011,7 @@ function certHtml(s) {
     if (!c.stages) {
       const h = certHours(s, c.id);
       const g = gate.ok ? '' : `（${esc(gate.reason)}）`;
-      return `<button class="opt" data-act="cert-study" data-id="${c.id}" ${s.ap < 1 || done || !gate.ok ? 'disabled' : ''}>${head}<span>${done ? '已考过：' + c.bonusText : '已投入 ' + h + ' / ' + c.difficulty + ' 有效小时（1 AP = ' + CERT_HOURS_PER_AP + ' 小时 × 天赋 ' + certTalentK(s) + '）。考过：' + c.bonusText}${g}</span></button>`;
+      return `<button class="opt" data-act="cert-study" data-id="${c.id}" ${s.ap < 1 || done || !gate.ok ? 'disabled' : ''}>${head}<span>${done ? '已考过：' + c.bonusText : '已投入 ' + h + ' / ' + c.difficulty + ' 有效小时（1 AP = ' + certHoursPerAp(s) + ' 小时 × 天赋 ' + certTalentK(s) + '）。考过：' + c.bonusText}${g}</span></button>`;
     }
     const stageRows = c.stages.map((st) => {
       const sg = certGate(s, st.id);
@@ -1019,8 +1024,12 @@ function certHtml(s) {
     }).join('');
     return `<div class="card"><h3>${head}</h3><p class="muted">${done ? '已考过：' + c.bonusText : '分两阶段考，全部通过才发证：' + c.bonusText}</p><div class="options">${stageRows}</div></div>`;
   }).join('');
-  return `<div class="card"><h2>考证</h2>${last}${expired}<p class="muted">天赋乘数 ${certTalentK(s)}（= 专业系数 k，开局封存）。有效小时 = 投入小时 × 天赋；最难的证（注会）要 2000 有效小时，10000 有效小时必过任何考试。</p><div class="options">${rows}</div></div>`;
+  // v1.4.4：订阅时 1 AP = 600 小时（500 × 1.2，只乘一次），卡面写明。
+  const subNote = aiSubBenefit(s, s.turn) ? '已订阅 AI 助手：考证学习 1 AP = 600 小时。' : '';
+  return `<div class="card"><h2>考证</h2>${last}${expired}<p class="muted">天赋乘数 ${certTalentK(s)}（= 专业系数 k，开局封存）。有效小时 = 投入小时 × 天赋；最难的证（注会）要 2000 有效小时，10000 有效小时必过任何考试。${subNote}</p><div class="options">${rows}</div></div>`;
 }
+// v1.4.4：考证学习每小时基数——订阅 600（500 × 1.2，只乘一次），未订阅 500。
+function certHoursPerAp(s) { return aiSubBenefit(s, s.turn) ? Math.round(CERT_HOURS_PER_AP * 1.2) : CERT_HOURS_PER_AP; }
 
 // ---- 体制内入职考试（补充 A） ----
 // pickT5('stable') 不再直接进选行业屏，改走考试流程：选国考 / 省考
@@ -1374,6 +1383,9 @@ function meetsRequires(req, s) {
   if (req.family && s.flags.estranged) return false;
   if (req.student && s.turn > 4) return false;
   if (req.employment && s.flags.employment !== req.employment) return false;
+  // v1.4.4 (C2)：宿舍类事件门禁同样用推导出的真实在读状态，
+  // 不只看 housing === 'dorm'，更不用 turn 计数。
+  if (req.housing === 'dorm') return s.flags.housing === 'dorm' && isEnrolled(s);
   if (req.housing && s.flags.housing !== req.housing) return false;
   if (req.hasVenture && !(s.ventures || []).some((v) => v.status === 'active' || v.status === 'validating' || v.status === 'running')) return false;
   if (req.public && !isPublicJob(s)) return false; // v1.4.2：体制内事件
@@ -1422,6 +1434,12 @@ function startYear(turn) {
 function resumeYear(turn) {
   const s = G.state;
   s.turn = turn;
+  // v1.4.4：旧存档（v1.4.3）首次恢复到已进入的年份时，当年金钱结算
+  // 还没跑过——在这里补跑一次（幂等：已提交的直接跳过）。
+  if (turn >= 2 && s.mode !== 'slice') {
+    const res = annualMoneySettle(s, turn, () => autosave());
+    if (res.status === 'awaiting-card') return renderMoneyCard(s, turn, res.card, res.lines);
+  }
   // v1.3 (P0-1): 已结算的年份恢复时直接看结算卡，不回通用年屏
   // （否则“结束这一年”按钮又能点一次，重结算）。
   if (s.flags.yearSettledTurn === turn && s.flags.settlement) return renderSettlementCard(s);
@@ -1441,9 +1459,19 @@ function resumeYear(turn) {
 
 function enterYear(turn) {
   const s = G.state;
+  // v1.4.4：先写 s.turn = 新年回合，再跑年初金钱结算——结算在 claim
+  // 后立即落盘；玩家在打钱卡处刷新/重进，存档的 turn 已是新年，
+  // “继续”会回到 startYear(新年) 重新弹出同一张卡（同年同额，不重掷）。
+  s.turn = turn;
+  // v1.4.4：年初金钱结算（①③④②⑤⑥）跑在一切之前：它不消耗主 rng，
+  // 但步骤 ② 要等玩家选择——选择前不置 enteredTurns、不跑开局剧情
+  // （否则刷新会跳过剧情或重掷骰）。T9 切片不走 enterYear，这里再守一次。
+  if (turn >= 2 && s.mode !== 'slice') {
+    const res = annualMoneySettle(s, turn, () => autosave());
+    if (res.status === 'awaiting-card') return renderMoneyCard(s, turn, res.card, res.lines);
+  }
   s.flags.enteredTurns = s.flags.enteredTurns || {};
   s.flags.enteredTurns[turn] = true;
-  s.turn = turn;
   Analytics.track('turn_start', { turn });
   s.ap = 3 - (s.flags.nextYearApPenalty || 0);
   if (s.flags.nextYearApPenalty) s.flags.nextYearApPenalty = 0;
@@ -1456,10 +1484,11 @@ function enterYear(turn) {
   // 钱也不直接扣 AP，支出由 T12 的具体财务选择（婚礼/购房/迁居）定；
   // 选了购房（housing = mortgage）才在 T13 扣 1 AP。
   if (turn === 13 && s.flags.housing === 'mortgage') s.ap = Math.max(1, s.ap - 1);
-  // Housing state: dorm until the internship year, then renting. Events
-  // with a housing gate (ev-rent) read this, not the player's age.
+  // v1.4.4：删 T4 强制宿舍→租房翻转——在读期间 housing 一直是 dorm，
+  // 只在签第一份工作（B 卡）时才变 rent（见 signT5）；读研分支在读
+  // 期间保持 dorm，出国路径 T5 变 overseas。房东事件的主门禁是
+  // housing === 'rent'（data.js ev-rent minTurn 5 只是防呆）。
   if (!s.flags.housing) s.flags.housing = 'dorm';
-  if (turn === 4) s.flags.housing = 'rent';
   s.yearActions = [];
   s.flags.eventChoice = ''; // reset: last year's choice must not leak into this year's brief
   // Independent scheduler: H3 industry cycle, H7 political wind, H9 accident.
@@ -1523,6 +1552,12 @@ function enterYear(turn) {
   if (turn === 14) return screenT14();
   if (turn === 16) return screenT16();
   if (turn === 18) return screenT18();
+  // v1.4.4：通用年屏提供系统学习/考证学习/开源入口——记为可经营年
+  // 与可用学习年（供 OSS 维护封存与 AI 订阅可用性判定）。
+  s.flags.actionableYears = s.flags.actionableYears || {};
+  s.flags.actionableYears[turn] = true;
+  s.flags.learningYears = s.flags.learningYears || {};
+  s.flags.learningYears[turn] = true;
   // Events are gated by age AND state (v0.2): no weddings at 19, no
   // department contests or rent hikes while still a student, no care
   // events for orphans. Fall back to ungated events if nothing matches.
@@ -1539,7 +1574,12 @@ function enterYear(turn) {
     ${eraYearCardHtml(s, turn)}
     ${yearExtraCardsHtml(s)}
     ${eventCardHtml(ev, s)}
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${ossOfferHtml(s)}${ossUpgradeHtml(s)}
     ${hiddenPlotHtml(s)}${infoChannelsHtml(s)}${interpersonalEventHtml(s)}${stockPanelHtml(s)}
+    ${aiToolsHtml(s)}
     ${certHtml(s)}
     ${temptationHtml(s)}
     ${venturePanelHtml(s)}
@@ -1555,22 +1595,33 @@ function applyAction(id) {
   const ac = ACTIONS.find((x) => x.id === id);
   if (!ac || s.ap < ac.ap) return;
   // v1.2 (P0-4): 断亲后“陪家人”不消失，改成“陪伴侣 / 朋友”：
-  // 家庭线不涨，改成人脉 +2、压力 −8——支持网络照样能建。
+  // 家庭线不涨，改成人脉 +2、压力 −10——支持网络照样能建。
+  // v1.4.4：与正常陪家人同值（−10），年终断亲 +3 另行结算。
   if (s.flags.estranged && id === 'family') {
     s.ap -= ac.ap;
     s.attrs.network = (s.attrs.network || 0) + 2;
-    s.attrs.stress = Math.max(0, s.attrs.stress - 8);
+    s.attrs.stress = Math.max(0, s.attrs.stress - 10);
     s.yearActions.push('陪伴侣 / 朋友');
     autosave();
     startYearRefresh();
     return;
   }
+  // v1.4.4：体检/就医收现金 0.2 万（ACTIONS.cash）；现金不足时按钮已
+  // 置灰，这里再守一次——扣 AP 之前就拦，绝不扣成负数。
+  if (ac.cash && (s.attrs.money || 0) + ac.cash < 0) return;
   s.ap -= ac.ap;
   const a = s.attrs;
+  if (ac.cash) a.money = Math.round(((a.money || 0) + ac.cash) * 10) / 10;
   // Copy fx: never mutate the shared ACTIONS table (study's k-multiplier
   // and overtime's tense bonus are per-use).
   const fx = { ...ac.fx };
-  if (ac.id === 'study' && s.flags.majorK) fx.skill = Math.round(5 * s.flags.majorK);
+  // v1.4.4：AI 订阅加成只作用于尚未执行的行动（P0-F）——订阅后执行
+  // 的系统学习 5 × k × 1.2（保留 1 位小数）；未订阅的基数算法与
+  // 取整不变。加成不追溯已执行的部分。
+  if (ac.id === 'study') {
+    const k = s.flags.majorK || 1;
+    fx.skill = aiSubBenefit(s, s.turn) ? Math.round(5 * k * 1.2 * 10) / 10 : Math.round(5 * k);
+  }
   if (ac.id === 'overtime') {
     fx.money = s.turn <= 4 ? 1 : 3; // 学生兼职 1 万，在职接单 3 万
     if (pressureTier(a.stress).id === 'tense') a.stress += 4; // 硬撑：多耗压力，不加钱
@@ -1583,6 +1634,12 @@ function applyAction(id) {
   if (ac.id === 'opensrc') {
     s.flags.ossCount = (s.flags.ossCount || 0) + 1;
     if (s.flags.ossCount === 1) grantHiddenClue(s, '第一次做开源/社区活动，认识了圈外的人');
+    // v1.4.4：开源行动即维护——当年维护计数清零（幂等），逐年记录
+    // 供年初封存读取；上一年做没做，只看这张记录。
+    s.flags.ossActionTurns = s.flags.ossActionTurns || {};
+    s.flags.ossActionTurns[s.turn] = true;
+    s.flags.ossIdleActionableYears = 0;
+    if (s.flags.ossIncome) s.flags.ossIncome.lastActiveTurn = s.turn;
   }
   autosave();
   startYearRefresh();
@@ -1601,7 +1658,12 @@ function startYearRefresh() {
     ${eraYearCardHtml(s, turn)}
     ${yearExtraCardsHtml(s)}
     ${eventCardHtml(ev, s)}
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${ossOfferHtml(s)}${ossUpgradeHtml(s)}
     ${hiddenPlotHtml(s)}${infoChannelsHtml(s)}${interpersonalEventHtml(s)}${stockPanelHtml(s)}
+    ${aiToolsHtml(s)}
     ${certHtml(s)}
     ${temptationHtml(s)}
     ${venturePanelHtml(s)}
@@ -1641,6 +1703,10 @@ function endYear() {
     if (!arch) continue;
     ventureLines.push(...resolveVentureYear(s, G.rng, v, arch, s.flags.advancedVenture === v.id));
   }
+  // v1.4.4 (r5 规则 1)：年末创业结算补差——OSS 在年初已按档位付过，
+  // 创业在年末实际到账；同项目同种取 max，后建业务只补差额。
+  // 补差行进结算卡，验收看玩家最终余额。
+  ventureLines.push(...ossTopUpForVentures(s, s.turn));
   s.flags.advancedVenture = null;
   s.rngState = G.rng.getState();
   const res = settleYear(s, DIFFICULTIES[s.difficulty]);
@@ -1712,14 +1778,42 @@ function renderSettlementCard(s) {
 }
 
 // ---------- v1.0: T10–T18 ----------
+// v1.4.4 (Q4)：年屏行动按固定分组顺序 成长 / 关系 / 健康 / 赚钱；
+// 每个行动显示三项 Δ（压力/健康/现金）；组头给系统提示（健康 <40
+// → 健康组提示；压力 >70 → 关系组与健康组提示）。
+// 体检/就医现金 <0.2 万时不可点，并写明原因（不是死局：兼职路一直都在）。
+function actionDeltaHtml(s, ac) {
+  let cash = 0;
+  if (ac.id === 'overtime') cash = s.turn <= 4 ? 1 : 3; // 学生兼职 1 万，在职接单 3 万
+  else if (ac.id === 'sidejob') cash = 3;
+  else if (ac.id === 'health') cash = -0.2;
+  const health = (ac.fx && ac.fx.health) || 0;
+  const fmt = (v, unit) => (v > 0 ? '+' + v + unit : v < 0 ? '−' + Math.abs(v) + unit : '0');
+  return '压力 ' + fmt(ac.stress, '') + ' · 健康 ' + fmt(health, '') + ' · 现金 ' + fmt(cash, '万');
+}
 function yearActionButtons(s) {
-  // v1.2 (P0-4): 断亲后“陪家人”不消失，改成“陪伴侣 / 朋友”
-  // （人脉 +2，压力 −8），支持网络照样能建。
-  return ACTIONS.map((ac) => {
-    if (s.flags.estranged && ac.id === 'family') {
-      return `<button class="opt" data-act="action" data-id="family" ${s.ap < ac.ap ? 'disabled' : ''}><b>陪伴侣 / 朋友</b><span>断亲之后，陪伴的对象换了：人脉 +2，压力 −8。</span></button>`;
-    }
-    return `<button class="opt" data-act="action" data-id="${ac.id}" ${s.ap < ac.ap ? 'disabled' : ''}><b>${ac.name}</b><span>${ac.desc}</span></button>`;
+  const a = s.attrs;
+  const groups = [
+    { name: '成长', hint: '', ids: ['study', 'opensrc'] },
+    { name: '关系', hint: (a.stress || 0) > 70 ? '压力过高：找人说说话，或者回家看看。' : '', ids: ['social', 'family'] },
+    { name: '健康', hint: (a.health || 0) < 40 ? '健康告急：先回血，再谈别的。' : ((a.stress || 0) > 70 ? '压力过高：出汗是最便宜的回血。' : ''), ids: ['exercise', 'health', 'rest'] },
+    { name: '赚钱', hint: '', ids: ['overtime', 'sidejob'] },
+  ];
+  return groups.map((g) => {
+    const btns = g.ids.map((id) => {
+      const ac = ACTIONS.find((x) => x.id === id);
+      if (!ac) return '';
+      // v1.2 (P0-4): 断亲后“陪家人”不消失，改成“陪伴侣 / 朋友”
+      // （人脉 +2，压力 −10），支持网络照样能建。
+      if (s.flags.estranged && ac.id === 'family') {
+        return `<button class="opt" data-act="action" data-id="family" ${s.ap < ac.ap ? 'disabled' : ''}><b>陪伴侣 / 朋友</b><span>断亲之后，陪伴的对象换了：人脉 +2，压力 −10。</span><span>压力 −10 · 健康 0 · 现金 0</span></button>`;
+      }
+      const noCash = ac.id === 'health' && (a.money || 0) < 0.2;
+      const reason = noCash ? '现金不足 0.2 万，无法体检/就医。' : '';
+      return `<button class="opt" data-act="action" data-id="${ac.id}" ${(s.ap < ac.ap || noCash) ? 'disabled' : ''}><b>${ac.name}</b><span>${ac.desc}${reason ? ' ' + reason : ''}</span><span>${actionDeltaHtml(s, ac)}</span></button>`;
+    }).join('');
+    if (!btns) return '';
+    return `<div><h3>${g.name}</h3>${g.hint ? `<p class="muted">${g.hint}</p>` : ''}${btns}</div>`;
   }).join('');
 }
 
@@ -2173,6 +2267,10 @@ function screenT12() {
   const canSign = intimate && boundary && scopeReady;
   setScreen(`
     <h1>T12 · 29 岁 · 关系锁定</h1>
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${aiToolsHtml(s)}
     <p class="intro">这一格拆成两件事，各自定：伴侣关系（有没有人跟你过日子）与原生家庭边界（跟家里保持什么距离）。两件事互相独立——可以结婚且断亲，也可以单身且跟家里亲近。</p>
     ${G.kindnessHtml || ''}
     <h2>一、伴侣关系</h2>
@@ -2276,6 +2374,10 @@ function screenT14() {
   const a = s.attrs;
   setScreen(`
     <h1>T14 · 31 岁 · 押注</h1>
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${aiToolsHtml(s)}
     <p class="intro">唯一的主动高风险押注。押上现金 + 2 年时间。成功率公式只对外显示三档把握（没什么底 / 五五开 / 有戏），精确数字 T16 兑现时才揭。</p>
     <div class="card"><p>你现在的底子：专业 ${a.skill}、人脉 ${a.network}、现金 ${a.money} 万、压力${pressureTier(a.stress).name}${s.flags.industryDown ? '、行业下行' : ''}${s.flags.relationship === 'partner' ? '、有伴侣' : ''}。</p></div>
     ${G.kindnessHtml || ''}
@@ -2456,6 +2558,10 @@ function screenT16() {
   if (care.kind === 'none' || !s.sealed.H5) {
     setScreen(`
     <h1>T16 · 33 岁 · 兑现</h1>
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${aiToolsHtml(s)}
     <p class="intro">这一年没有人需要你照顾。没有父母病倒，没有医疗费，也不用放弃任何东西——E 的兑现卡在下面。</p>
     ${redemptionCardHtml(s, 'E')}
     ${G.kindnessHtml || ''}
@@ -2542,6 +2648,10 @@ function screenT18() {
   const done = !!s.flags.t18Done;
   setScreen(`
     <h1>T18 · 35 岁 · 最后一件想做的事</h1>
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${aiToolsHtml(s)}
     <p class="intro">AP 只有 1。做完这一件，就去结算。</p>
     ${G.kindnessHtml || ''}
     ${done
@@ -2660,6 +2770,10 @@ function screenT5() {
   }
   setScreen(`
     <h1>T5 · 22 岁 · 毕业去向</h1>
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${aiToolsHtml(s)}
     <p class="intro">承诺卡 A（志愿）已在 T4 兑现——回头看，18 岁的选择把你带到了这里。你的专业是 <b>${esc(s.major ? s.major.name : '（旧存档，未记录）')}</b>${s.major && s.major.tier ? `（${esc(s.major.tier)}）` : ''}，专业系数 k = ${s.flags.majorK}，起点已定。同时签下承诺卡 B：第一份工作，锁定城市 × 行业，后续 80% 的机会只从这条线长出来。</p>
     <div class="card"><p><b>offer 档位（内部公式）：</b>档位 = floor((专业×0.5 + 表达×0.3 + 人脉×0.2) / 100 × 4) + 1。你当前是 <b>${offerTier(s)} 档</b>（1 小公司 / 2 普通 / 3 好公司 / 4 大厂）。</p></div>
     ${t5EraLineHtml(s)}
@@ -2754,7 +2868,10 @@ function signT5(j, sec, sub) {
     subsector: sub ? sub.id : null, policyExposure: sub ? !!sub.policyExposure : false,
     salaryAnnual: j.money, startTurn: s.turn,
   };
-  s.flags.housing = 'rent';
+  // v1.4.4：签 B 卡时才变租房——读研分支在读期间保持 dorm
+  // （T5/T6 及以后在读年份均如此；游戏内无读研毕业/搬出节点，
+  // 搬出时再按实际切）。创业/自由职业/就业 → rent。
+  s.flags.housing = j.id === 'grad' ? 'dorm' : 'rent';
   s.commitments.B = { text: '第一份工作：' + j.name + ' · ' + sec.name + (sub ? ' · ' + sub.name : ''), signedAt: 'T' + s.turn, dueTurn: s.turn + 1, snapshot: { ...s.attrs } };
   G.t5Draft = null;
   autosave('承诺 B 已签署');
@@ -2777,6 +2894,10 @@ function screenT6() {
     : drilledWang ? '你之前在演练里跟王姐聊过，她那句“先告诉我你做到哪一步了”你还记得。' : '';
   setScreen(`
     <h1>T6 · 23 岁 · 入职第一年</h1>
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${aiToolsHtml(s)}
     <p class="intro">半承诺：站队。抱某位领导，还是保持中立？半承诺可撤销，但有代价——反悔后该 NPC 意愿 −40，且新靠山对你的信任上限 60（“他背叛过老李”）。</p>
     ${drillLine ? `<p class="muted">${esc(drillLine)}</p>` : ''}
     <div class="options">
@@ -2812,6 +2933,10 @@ function screenT5Clinical() {
   }
   setScreen(`
     <h1>T5 · 22 岁 · 临床医学：还没毕业</h1>
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${aiToolsHtml(s)}
     <p class="intro">临床医学是五年制：你 23 岁才毕业，现在 22 岁还在读大五。先定方向——规培、考研专硕还是考研学硕？工作 T6（23 岁）毕业时再选。</p>
     <div class="options">
       <button class="opt" data-act="clinical-path" data-id="residency"><b>毕业后规培 3 年</b><span>住院医师规范化培训 3 年，拿住培证才能考主治。执业医师 T7（24 岁，见习满 1 年）可考。</span></button>
@@ -2853,6 +2978,9 @@ function confirmAbroadFunding(kind) {
   s.attrs.skill += 10;
   s.attrs.express += 10;
   s.attrs.network += 5;
+  // v1.4.4：出国路径 T5 变 overseas（T6 仍为 overseas，无国内房东
+  // 事件，不算国内宿舍；T7 回国签 B → rent，见 signT5）。
+  s.flags.housing = 'overseas';
   autosave('出国留学已定');
   setScreen(`
     <h1>T5 · 22 岁 · 出国留学已定</h1>
@@ -2860,8 +2988,13 @@ function confirmAbroadFunding(kind) {
     <div class="actions"><button class="primary" data-act="year-next" data-id="6">进入 T6 · 23 岁</button></div>`);
 }
 function screenAbroadYear() {
+  const s = G.state;
   setScreen(`
     <h1>T6 · 23 岁 · 在国外读书</h1>
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${aiToolsHtml(s)}
     <div class="card"><p>这一年在国外读书：语言、课程、生活，全是新的。没有站队，没有入职——明年回国再选工作。</p></div>
     <div class="actions"><button class="primary" data-act="year-next" data-id="7">进入 T7 · 24 岁</button></div>`);
 }
@@ -2873,6 +3006,10 @@ function screenReturnJobPick(kind) {
     : '在国外读了一年书，回来了：24 岁，工作现在选。承诺卡 B 现在签。';
   setScreen(`
     <h1>${title}</h1>
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${moneySettlementHtml(s)}
+    ${aiToolsHtml(s)}
     <p class="intro">${intro}你的专业是 <b>${esc(s.major ? s.major.name : '（旧存档，未记录）')}</b>，专业系数 k = ${s.flags.majorK}。</p>
     <div class="options">${T5_JOBS.filter((j) => j.id !== 'abroad').map((j) => `<button class="opt" data-act="t5-pick" data-id="${j.id}"><b>${j.name}</b><span>${j.desc}${j.money ? ` 钱 +${j.money} 万/年。` : ''}</span></button>`).join('')}</div>`);
 }
@@ -2948,7 +3085,9 @@ function attemptHiddenUnlock(s, text) {
 function hiddenPlotHtml(s) {
   if (s.turn < 2 || s.turn === 9) return '';
   if (internetUnlocked(s)) {
-    return `<div class="card"><h2>隐藏剧情：能登陆外网</h2><p>你已经能登陆外网了。墙外的信息是另一条线：有些事，别人还不知道。</p></div>`;
+    // v1.4.4：外网不再是“信息渠道”，而是“工具渠道”——能用 Muse /
+    // ChatGPT 这类 AI 助手（订阅制，按年付费）；订阅卡在年屏另列。
+    return `<div class="card"><h2>隐藏剧情：能登陆外网</h2><p>你已经能登陆外网了。你解锁了新的工具渠道：某些 AI 助手能帮你写代码、整理资料、排查问题。工具要选，订阅要花钱，学得快一点，也得算算值不值。</p></div>`;
   }
   const last = s.flags.hiddenLast && s.flags.hiddenLast.turn === s.turn ? `<p>${esc(s.flags.hiddenLast.text)}</p>` : '';
   return `<div class="card"><h2>隐藏剧情：墙外的消息</h2><p>你听说墙外有些消息，但一直没摸到门。线索 ${hiddenClues(s)}/3（每年可能偶然听到一条；第一次做开源/社区活动也给一条）。或者，你自己写一句打算怎么办——条件够了就能走通，不够就走不通。</p>${last}
@@ -2960,10 +3099,285 @@ function infoChannelsHtml(s) {
   const chans = [];
   if (s.flags.employment && s.flags.employment !== 'grad') chans.push('同事/上司');
   if ((s.flags.ossCount || 0) >= 1) chans.push('开源社区');
-  if (internetUnlocked(s)) chans.push('外网');
+  // v1.4.4：外网移出信息渠道列表——它现在是 AI 助手工具渠道，
+  // 不再是一条“信息线”（见 aiToolsHtml）。
   if (isPublicJob(s)) chans.push('体制内内部消息');
   if (!chans.length) return '';
   return `<div class="card"><h2>信息渠道</h2><p>你现在能听到消息的地方：${chans.join('、')}。渠道越多，越不容易被人蒙住。</p></div>`;
+}
+
+// ---------- v1.4.4：常驻行、住房语义、年初金钱结算卡、OSS 变现、AI 订阅 ----------
+// P0-H：常驻行拆成两个不相关的事实——左“家庭经济：E档（档位现金区间）”
+// （回答“我家有钱吗”），右“一次性打钱：约 X 万元（单次，需满足条件）”
+// （回答“我能拿多少”）。supportCash 回归纯计算，绝不直接展示；
+// supportCash < 2 按实际值写（从不写“保证 2 万”）；< 1 显示“不适用”，
+// 永不留空、永不写“约 0 万元”。断亲 → “已断亲：家里不再兜底”。
+// T9 借钱上限另叫“可借额度”，与“一次性打钱”永不同名。
+function familySupportLineHtml(s) {
+  if (!s.origin || !s.origin.econ) return '';
+  if (s.turn < 2) return '';
+  if (s.flags.estranged) return `<div class="card"><p><b>家庭：</b>已断亲：家里不再兜底</p></div>`;
+  const cap = supportCashFor(s);
+  const right = cap < 1 ? '一次性打钱：不适用' : '一次性打钱：约 ' + Math.min(2, cap) + ' 万元（单次，需满足条件）';
+  return `<div class="card"><p><b>家庭经济：</b>${esc(s.origin.econ.label)}　|　${right}</p></div>`;
+}
+
+// C2：年屏住房语义（engine.js housingDisplay 按实际人生路径与在读
+// 状态推导，不用 turn > T4 统一判据）。
+function housingLineHtml(s) {
+  if (s.turn < 2) return '';
+  return `<div class="card"><p><b>住宿：</b>${housingDisplay(s)}</p></div>`;
+}
+
+// 年初金钱结算卡（步骤 ③④②⑤⑥ 的结算行，本年已结算的才显示）。
+// P1-7：Debt ≥4 时贷款卡不触发，年屏在种子年显示一次“负债已高，无法再贷”。
+function moneySettlementHtml(s) {
+  const fl = s.flags || {};
+  const lines = (fl.annualMoneyLines && fl.annualMoneyLines[s.turn]) || [];
+  let extra = '';
+  if (s.origin && s.origin.familyKey === 'orphan' && s.turn === orphanLoanTurn(s.seed)
+      && (s.attrs.debt || 0) >= 4 && (!fl.orphanLoanStatus || fl.orphanLoanStatus === 'undecided')) {
+    extra = '<p class="warn">负债已高，无法再贷</p>';
+  }
+  if (!lines.length && !extra) return '';
+  return `<div class="card"><h2>本年结算</h2>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}${extra}</div>`;
+}
+
+// §5：变现机会卡。资格 = 影响力达标 ∧ 有项目记录 ∧ 该档位尚未建立来源。
+// 卡面写清四件事：收入来源（按真实结果）、每年金额、维持条件、暂停条件。
+// 档位按展示时的影响力定（50–79 → tier 1；≥80 → 直接 tier 2）。
+// 一年最多展示一次（flags.ossOfferTurn）；拒绝后留待，下一年结算时再问。
+// 来源的 baseKind 由玩家在卡上选（单次开源行动不区分开源/内容/社区三
+// 种，卡面请玩家按自己的项目选；选定后收入文案与创业绑定都按它走）。
+function ossOfferHtml(s) {
+  const fl = s.flags || {};
+  if (!ossQualifies(s)) return '';
+  if (fl.ossOfferTurn === s.turn) return '';
+  const tier = ossTierFor(s.attrs.influence || 0);
+  const amt = ossTierIncome(tier).total;
+  return `<div class="card"><h2>变现机会：你的项目可以赚钱了</h2>
+    <p>影响力到了 ${s.attrs.influence}，又确实在做开源/社区/内容项目——有人愿意为它付钱。先选一种，来源就按这种记：每年 +${amt} 万${tier >= 2 ? '（赞助 2 万 + 咨询 2 万）' : ''}；连续 3 个可经营年不经营会暂停；影响力回落到 50 以下时也暂停（来源保留）。收入从下一个结算点开始算，不补发。</p>
+    <div class="options">
+      <button class="opt" data-act="oss-offer-accept" data-id="opensrc"><b>开源项目：赞助/维护合作</b><span>每年 +${amt} 万</span></button>
+      <button class="opt" data-act="oss-offer-accept" data-id="content"><b>内容项目：稿酬/内容合作</b><span>每年 +${amt} 万</span></button>
+      <button class="opt" data-act="oss-offer-accept" data-id="community"><b>社区项目：项目合作/社区服务相关收入</b><span>每年 +${amt} 万</span></button>
+      <button class="opt" data-act="oss-offer-decline"><b>先不急</b><span>下一年结算时再问你一次。</span></button>
+    </div></div>`;
+}
+
+// §5：升级卡。tier 1 已建立 + 影响力到 80 → 升级到 +4 万；拒绝后
+// 留在 tier 1，下一年结算时再问（flags.ossUpgradeOfferTurn，一年一次）。
+function ossUpgradeHtml(s) {
+  const fl = s.flags || {};
+  const inc = fl.ossIncome;
+  if (!inc || inc.tier >= 2) return '';
+  if ((s.attrs.influence || 0) < 80) return '';
+  if (fl.ossUpgradeOfferTurn === s.turn) return '';
+  return `<div class="card"><h2>变现升级：影响力到 80 了</h2>
+    <p>你的${ossIncomeKindWord(inc.baseKind)}现在每年 +2 万。影响力到了 80，可以升级到 +4 万（赞助 2 万 + 咨询 2 万）。</p>
+    <div class="options">
+      <button class="opt" data-act="oss-upgrade-accept"><b>升级到 +4 万/年</b><span>从下一个结算点开始按新档位算。</span></button>
+      <button class="opt" data-act="oss-upgrade-decline"><b>先不升</b><span>下一年结算时再问你一次。</span></button>
+    </div></div>`;
+}
+
+// §5：建立变现来源。档位按建立时的影响力定；收入从下一个结算点
+// 开始（不补发）；若已有同种创业在跑，绑到同一个 projectId 上
+// （创业先建，OSS 后建——同一 max 算法，双向都适用）。
+function establishOssIncome(s, baseKind) {
+  const fl = s.flags;
+  const tier = ossTierFor(s.attrs.influence || 0);
+  fl.ossIncome = {
+    tier, baseKind, baseProject: baseKind,
+    projectId: 'oss-' + Date.now().toString(36),
+    establishedTurn: s.turn, lastActiveTurn: s.turn,
+    paid: {},
+  };
+  fl.ossIdleActionableYears = 0;
+  bindOssToVenture(s);
+  return fl.ossIncome;
+}
+
+// §6：AI 助手卡。通用年是完整卡；特殊年（T5/T6/T9/T12/T14/T16/T18）
+// 是状态区里的折叠条目（details，不置顶、不弹窗、不打断主线剧情，
+// 与四个行动分组同款折叠样式）。T1 也按完整卡算（通用年）。
+// 只在外网已解锁 且 游戏年份 ≥2023 时出现（2022 是过渡年，不开放）。
+// 加成只作用于尚未执行的行动（P0-F）；年内行动执行完才订阅时，
+// 卡面提示“本年已无可执行行动，加成从下一年开始”，该选择即设置
+// autoRenew = true（不是新字段、也不是立即扣费），卡面措辞
+// “下一年自动续费已开启，可随时关闭”。
+function aiToolsHtml(s) {
+  if (!internetUnlocked(s)) return '';
+  if (!aiSubEraOpen(s, s.turn)) return '';
+  const sub = aiSubOf(s);
+  const learnable = isAvailableLearningYear(s, s.turn);
+  const subscribed = aiSubBenefit(s, s.turn);
+  const specials = (typeof SPECIAL_TURNS !== 'undefined') ? SPECIAL_TURNS : [5, 6, 9, 12, 14, 16, 18];
+  const folded = specials.indexOf(s.turn) !== -1;
+  // v1.4.4（r6 §6 末局）：T18 无可学习行动时，订阅卡仅作状态展示，
+  // 不给任何购买/启用入口（未兑现的 pending 授权在结算时已失效）。
+  if (s.turn === 18 && !learnable) {
+    const status = subscribed ? 'AI 助手：已订阅（0.5 万/年），本年权益保留到年底。' : 'AI 助手：未订阅。本年没有可学习行动，订阅卡仅作状态展示。';
+    const cancel = subscribed ? `<div class="options"><button class="opt" data-act="ai-cancel"><b>取消订阅</b><span>本年权益保留到年底，下一年不再自动续费。</span></button></div>` : '';
+    if (folded) return `<details class="card"><summary><b>AI 助手</b>${subscribed ? ' · 已订阅' : ''}</summary><p>${status}</p>${cancel}</details>`;
+    return `<div class="card"><h2>AI 助手</h2><p>${status}</p>${cancel}</div>`;
+  }
+  // 续费失败后的手动重订提示（r5 规则 3 §6 / r6 P0-5）：只在当年有
+  // 学习机会且现金已充足时出现；非强制，不自动扣费。
+  const renewFailed = s.flags.aiRenewNotice && s.flags.aiRenewNotice.turn === s.turn;
+  const topUpPrompt = (renewFailed && learnable && (s.attrs.money || 0) >= aiSubPrice())
+    ? `<p class="warn">本年度AI订阅此前因余额不足未续费。现在资金充足，可以选择重新启用。</p>` : '';
+  const subscribeBtn = () => {
+    const noCash = (s.attrs.money || 0) < aiSubPrice();
+    return `<div class="options"><button class="opt" data-act="ai-subscribe" ${noCash ? 'disabled' : ''}><b>订阅（0.5 万/年）</b><span>${noCash ? '现金不足 0.5 万，无法订阅。' : '本年剩余行动立即享受 +20% 学习效率。'}</span></button></div>`;
+  };
+  let body = '';
+  if (subscribed) {
+    body = `<p>AI 助手：已订阅（0.5 万/年），学习效率 +20%，考证学习效率 +20%。取消订阅只停掉下一年续费，本年权益保留。</p>
+      <div class="options"><button class="opt" data-act="ai-cancel"><b>取消订阅</b><span>本年权益保留到年底，下一年不再自动续费。</span></button></div>`;
+  } else if (sub.pendingNextAvailable) {
+    body = `<p>AI 助手：已登记，将在下一个可用学习年度启用订阅（0.5 万/年）。</p>
+      <div class="options"><button class="opt" data-act="ai-cancel"><b>取消登记</b><span>不再在下一个可用学习年度启用。</span></button></div>`;
+  } else if (sub.autoRenew) {
+    // 已授权下一年自动续费：P1-D 的选择（本年行动已执行完），或续费
+    // 失败后保留的授权（r5 规则 3）。本年未付费、无权益；下一年结算
+    // 时扣费。卡面措辞固定：“下一年自动续费已开启，可随时关闭”。
+    body = `<p>AI 助手：下一年自动续费已开启，可随时关闭。</p>${topUpPrompt}`;
+    if (learnable && (s.ap || 0) > 0) body += subscribeBtn();
+    body += `<div class="options"><button class="opt" data-act="ai-cancel"><b>取消订阅</b><span>下一年不再自动续费。</span></button></div>`;
+  } else {
+    body = `<p>AI 助手：能用 Muse / ChatGPT 这类工具（订阅制，0.5 万/年）。订阅后学习效率 +20%，考证学习效率 +20%。是否值得，要看你这一年准备做什么。</p>${topUpPrompt}`;
+    if (learnable) {
+      if ((s.ap || 0) <= 0) {
+        // P1-D：本年行动已执行完——现在订阅本年零收益；只提供
+        // “下一年自动续费”的选择（设 autoRenew = true，不扣费）。
+        body += `<p class="warn">本年已无可执行行动，加成从下一年开始</p>
+          <div class="options"><button class="opt" data-act="ai-enable-next"><b>开启下一年自动续费</b><span>本年不扣费，下一年结算时扣 0.5 万、权益生效。</span></button></div>`;
+      } else {
+        body += subscribeBtn();
+      }
+    } else {
+      // 不可用学习年：没有“今年买”按钮，只有“启用下一可用学习年度
+      // 的订阅”（登记授权，下一个有学习行动的年份才扣费激活）。
+      body += `<div class="options"><button class="opt" data-act="ai-enable-next"><b>启用下一可用学习年度的订阅</b><span>今年没有可学习行动，不扣费；下一个有学习行动的年份自动扣 0.5 万、权益生效。</span></button></div>`;
+    }
+  }
+  if (folded) return `<details class="card"><summary><b>AI 助手</b>${subscribed ? ' · 已订阅' : ''}</summary>${body}</details>`;
+  return `<div class="card"><h2>AI 助手</h2>${body}</div>`;
+}
+
+// §6：手动订阅（只在可用学习年）。已在本年付过费 → 不重扣，只把
+// autoRenew 翻回 true；否则扣 0.5 万，权益当年生效。
+// 同一年绝不双倍扣费、加成不叠加（权益是状态位，不是叠层）。
+function aiSubscribe(s) {
+  const sub = aiSubOf(s);
+  if (!isAvailableLearningYear(s, s.turn)) return false;
+  if (!internetUnlocked(s) || !aiSubEraOpen(s, s.turn)) return false;
+  if (sub.paidForTurn === s.turn) { sub.autoRenew = true; sub.pendingNextAvailable = false; return true; }
+  if ((s.attrs.money || 0) < aiSubPrice()) return false;
+  s.attrs.money = Math.round((s.attrs.money - aiSubPrice()) * 10) / 10;
+  sub.paidForTurn = s.turn;
+  sub.benefitValidTurn = s.turn;
+  sub.autoRenew = true;
+  sub.pendingNextAvailable = false;
+  return true;
+}
+// §6：取消订阅——只把 autoRenew 置 false，绝不剥夺本年已付权益；
+// 权益到年底为止，下一年按 benefitValidTurn 判定过期。
+// 取消同时清掉 pendingNextAvailable（待启用授权）。
+function aiCancel(s) {
+  const sub = aiSubOf(s);
+  sub.autoRenew = false;
+  sub.pendingNextAvailable = false;
+}
+// §6：登记“在下一个可用学习年度启用订阅”（aiSub.pendingNextAvailable）。
+// 不可用学习年用：不立即扣费。
+// P1-D 的选择与此不同——它设的是 autoRenew = true（见 aiToolsHtml）。
+function aiEnableNext(s) {
+  // T18 末局：本年无可学习行动，授权已失效，不再登记。
+  if (s.turn === 18 && !isAvailableLearningYear(s, s.turn)) return false;
+  const sub = aiSubOf(s);
+  sub.pendingNextAvailable = true;
+  return true;
+}
+
+// 步骤 ② 的打钱卡 / 贷款卡屏。流程在此等待玩家决定；决定后
+// annualMoneyDecide 原子提交（状态 + 现金 + Debt + 家庭线同批落盘），
+// 再跑 ⑤⑥、继续进本年流程。
+function renderMoneyCard(s, turn, card, lines) {
+  const cash = s.attrs.money || 0;
+  let title = '';
+  let body = '';
+  let acceptLabel = '';
+  let declineLabel = '';
+  if (card.kind === 'gift') {
+    const donor = card.donor;
+    const isNpd = donor.key === 'npd' && donor.conditional;
+    title = '家里打钱';
+    body = isNpd
+      ? '<p>家里愿意拿出一笔钱，但这份支持附带要求。你知道，收下它不代表关系会变得更轻松。</p>'
+      : `<p>${esc(donor.donor)}给你打来一笔钱。</p>`;
+    body += '<p>这笔钱一次性到账，游戏不设家庭现金账本——它和 T9 的借钱额度共用同一个支持能力参考，但不是同一笔钱。</p>';
+    acceptLabel = '接受：现金+' + card.amount + '万元' + (card.lineDelta ? '，家庭线' + (card.lineDelta > 0 ? '+' : '−') + Math.abs(card.lineDelta) + '。' : '。');
+    declineLabel = isNpd ? '拒绝：不收这笔钱，家庭线不变。' : '拒绝：不收这笔钱。';
+  } else {
+    title = '国家助学贷款';
+    body = `<p>国家助学贷款（本专科，每人每年最高 ${card.amount} 万元）。这是一笔需要偿还的贷款。游戏以 Debt+1 表示新增的长期经济负担，不单独模拟本金和利息。</p>
+      <p>贷款优先用于学费与住宿，生活费只能从超出部分出；游戏现金是简化余额，这笔钱按全额进账算。</p>`;
+    if (card.debtWarning) body += '<p class="warn">接受后 Debt 到 4，距躯体化只差一步。</p>';
+    acceptLabel = '接受：现金+' + card.amount + '万元，Debt+1。';
+    declineLabel = '拒绝：不贷款。';
+  }
+  // 打钱卡净额预告（r8.1 §11）：到账 X 万；本年度 AI 自动续费 Y 万将
+  // 在结算时扣除，实际可用 Z 万（动态取数）。无续费时只写到账。
+  const preview = aiSubRenewalPreview(s, turn, cash + card.amount);
+  const netLine = preview.willCharge
+    ? `<p>到账 ${card.amount} 万。本年度 AI 自动续费 ${preview.amount} 万将在结算时扣除，实际可用 ${Math.round((cash + card.amount - preview.amount) * 10) / 10} 万。</p>`
+    : `<p>到账 ${card.amount} 万。</p>`;
+  const act = card.kind === 'gift' ? 'gift' : 'loan';
+  setScreen(`
+    <h1>${title}</h1>
+    <div class="card big">
+      ${body}
+      ${netLine}
+      <p class="muted">先结算这笔钱，再算本年的 AI 订阅续费——续费按这笔钱到账后的现金判定。</p>
+    </div>
+    <div class="options">
+      <button class="opt primary" data-act="${act}-accept"><b>${esc(acceptLabel)}</b></button>
+      <button class="opt" data-act="${act}-decline"><b>${esc(declineLabel)}</b></button>
+    </div>`);
+}
+
+// §5 (r5 规则 1)：年末创业结算补差。OSS 在年初已按档位付过；创业
+// 在年末实际到账——同项目同种，取 max，后建业务只补差额。
+// 只算“跑通”（running）线的当年经常性收入；里程碑/完成奖励是一次性
+// 进度奖励，不计入 max。不可拆分的收入（kind 为 null）不补差，
+// 按先建渠道单次结算，结算行写明原因。
+function ossTopUpForVentures(s, turn) {
+  const lines = [];
+  const fl = s.flags || {};
+  const inc = fl.ossIncome;
+  if (!inc || !inc.paid || !inc.paid[turn]) return lines;
+  const paid = inc.paid[turn];
+  for (const v of (s.ventures || [])) {
+    if (v.projectId !== inc.projectId) continue;
+    if (v.status !== 'running') continue;
+    const arch = VENTURE_ARCHETYPES.find((a) => a.id === v.archetype);
+    if (!arch) continue;
+    const realized = (arch.running && arch.running.money) || 0;
+    const kind = ventureIncomeKind(v.archetype);
+    if (!kind) {
+      lines.push(`「${v.name}」与开源变现同源：当前无法独立核算两条业务的重叠收益，同源收益暂按先建立渠道计算，本年不重复结算。`);
+      continue;
+    }
+    const ossPaid = paid[kind] || 0;
+    const topUp = ossMaxTopUp(ossPaid, realized);
+    if (topUp > 0) {
+      s.attrs.money = Math.round(((s.attrs.money || 0) + topUp) * 10) / 10;
+      lines.push(`「${v.name}」本年实际到账 ${realized} 万，高于年初开源变现已付的 ${ossPaid} 万，补差额 ${topUp} 万（同项目同种同年只算一次，取高者）。`);
+    }
+  }
+  return lines;
 }
 
 // ---------- v1.4.3：职场人际事件（报告 §7，95 条） ----------
@@ -3306,7 +3720,9 @@ function sliceBorrowOptions(s) {
   // (design v6 familySupportCapacity). Legacy / direct-slice runs keep
   // the uncapped gap formula.
   const econ = s.flags && s.flags.familyEcon;
-  const factor = econ ? supportFactor(s.origin ? s.origin.familyKey : null) : 1;
+  // v1.4.4 (P0-2)：断亲玩家 T9 借钱上限按 0 算——与 supportCash 的
+  // 断亲读 0 同一条分支（意愿/可接触性开局后不变，断亲后不再兜底）。
+  const factor = econ ? (s.flags.estranged ? 0 : supportFactor(s.origin ? s.origin.familyKey : null)) : 1;
   const famCap = (amt) => econ ? Math.round(Math.min(econ.cash * 0.2, amt) * factor * 10) / 10 : amt;
   if (gap <= 0) {
     const pre = famCap(1);
@@ -3315,20 +3731,27 @@ function sliceBorrowOptions(s) {
     ];
     if (pre > 0) opts.push({ text: `借 ${pre} 万以防万一`, fx: { money: pre, stress: -2 }, seal: `你跟家里借了 ${pre} 万垫底。妈妈说：“不够再说。”`, omen: '转账到账的短信提示音，在深夜格外响。' });
     opts.push({ text: '压缩开支，硬扛', fx: { money: 0.5, stress: 2 }, seal: '你把下个月的预算砍了一半。外卖换成了自己做饭。', omen: '你打开记账 App，删掉了三个订阅。' });
+    // v1.4.4：T9 借钱选项显 cap（与“一次性打钱”不同名，叫“可借额度”）。
+    opts.capNote = pre > 0 ? '可借额度：最多可借 ' + pre + ' 万' : '';
     return opts;
   }
   const cap = famCap(gap);
   if (cap <= 0) {
-    return [
+    const opts = [
       { text: '不借，自己扛', fx: { stress: 6 }, seal: '你没开口。家里这回也拿不出钱——这三个月会很难，但你想试试不靠家里能走多远。', omen: '你打开存款 App，看了一眼余额，又关上了。' },
     ];
+    opts.capNote = '按当前家庭关系和本局规则，这次最多可以借到 0 万元。';
+    return opts;
   }
   const half = Math.round((cap / 2) * 10) / 10;
-  return [
+  const opts = [
     { text: `跟家里借 ${cap} 万`, fx: { money: cap, family: -1, stress: -5 }, seal: `妈妈没问为什么，只说了一句：“卡号发来。”家里这回最多能拿出 ${cap} 万。家庭线 −1——不是关系坏了，是你开始记账了。`, omen: '转账到账的短信提示音，在深夜格外响。' },
     { text: '不借，自己扛', fx: { stress: 6 }, seal: '你没开口。这三个月会很难，但你想试试不靠家里能走多远。', omen: '你打开存款 App，看了一眼余额，又关上了。' },
     { text: `借一半，${half} 万`, fx: { money: half, stress: -2 }, seal: `你借了 ${half} 万。一半靠家里，一半靠自己——这是你能接受的中间态。`, omen: '妈妈多转了 5000，备注写着“别省着”。' },
   ];
+  // v1.4.4：T9 借钱选项显 cap。
+  opts.capNote = '按当前家庭关系和本局规则，这次最多可以借到 ' + cap + ' 万元。';
+  return opts;
 }
 
 function renderSliceDecision() {
@@ -3359,11 +3782,15 @@ function renderSliceDecision() {
   const intro = branch === 'employed' ? T9_SLICE.intro : (T9_SLICE.branchIntros[branch] || T9_SLICE.intro);
   setScreen(`
     <h1>T9 · 26 岁 · ${branch === 'employed' ? '裁员之夜' : '危机之夜'}</h1>
+    ${familySupportLineHtml(s)}
+    ${housingLineHtml(s)}
+    ${aiToolsHtml(s)}
     <p class="intro">${esc(intro)}</p>
     ${s.flags.t9Crisis ? `<p class="muted">背景：${s.flags.t9Crisis.crisisYear} 年${esc(s.flags.t9Crisis.label)}${s.flags.t9Crisis.fictional ? '（架空推演）' : ''}——这就是你撞上的那场危机。</p>` : ''}
     <p class="muted">切片用时 ${elapsed} 秒 · 第 ${s.sliceStep + 1} 个决定 / 共 3 个 · 第一个决定在 90 秒内出现（本切片直接开局即是）。</p>
     <div class="card big"><h2>${esc(d.title)}</h2><p>${esc(d.body)}</p>
       <div class="options">${options.map((o, i) => `<button class="opt" data-act="slice-pick" data-id="${i}"><b>${esc(o.text)}</b></button>`).join('')}</div>
+      ${options.capNote ? `<p class="muted">${esc(options.capNote)}</p>` : ''}
     </div>
     <p class="muted">每个决定都会封存并自动保存。承诺 C（${branch === 'employed' ? '裁员应对' : '危机应对'}）兑现从 T10 开始。</p>`);
 }
@@ -3591,7 +4018,10 @@ function renderIdeaConfirm() {
     const el = $('#idea-arch-detail');
     if (!el) return;
     const aiCost = (v && v.reasonable && a.id === v.archetypeId) ? v.cost : null;
-    el.innerHTML = `启动 ${aiCost !== null ? aiCost + ' 万（AI 定）' : a.cost + ' 万'} · 风险：${esc(a.risk)}<br>先验证（免费）：${esc(a.validation)}<br>里程碑：${a.milestones.map((m, i) => `${i + 1}. ${esc(m.name)}`).join('；')}<br>跑通后每年：${esc(rewardText(a.running))}`;
+    // v1.4.4 (r5 规则 1 第 5 条)：建第二家同源业务前警告重叠 + 预期增量
+    // （限定措辞，不写“预计增量为 0”）。
+    const overlap = ossOverlapWarningFor(G.state, a.id);
+    el.innerHTML = `启动 ${aiCost !== null ? aiCost + ' 万（AI 定）' : a.cost + ' 万'} · 风险：${esc(a.risk)}<br>先验证（免费）：${esc(a.validation)}<br>里程碑：${a.milestones.map((m, i) => `${i + 1}. ${esc(m.name)}`).join('；')}<br>跑通后每年：${esc(rewardText(a.running))}${overlap ? `<br><span class="warn">${esc(overlap)}</span>` : ''}`;
   };
   const selEl = $('#idea-arch');
   if (selEl) selEl.addEventListener('change', updateDetail);
@@ -3989,6 +4419,49 @@ document.addEventListener('click', (e) => {
     case 'year-refresh': startYearRefresh(); break;
     case 'action': applyAction(id); break;
     case 'year-end': endYear(); break;
+    // v1.4.4：步骤 ② 打钱卡 / 贷款卡的决定——原子提交后跑 ⑤⑥，
+    // 再继续进本年流程（startYear 重进，结算已提交，直接走剧情）。
+    case 'gift-accept': case 'gift-decline': case 'loan-accept': case 'loan-decline': {
+      const s = G.state;
+      const choice = act === 'gift-accept' || act === 'loan-accept' ? 'accept' : 'decline';
+      const turn = s.turn;
+      annualMoneyDecide(s, turn, choice, () => autosave());
+      autosave('步骤②已决定');
+      startYear(turn);
+      break;
+    }
+    // v1.4.4：AI 订阅手动操作。
+    case 'ai-subscribe': if (aiSubscribe(G.state)) { autosave('AI 订阅已开通'); startYearRefresh(); } break;
+    case 'ai-cancel': aiCancel(G.state); autosave('AI 订阅已取消'); startYearRefresh(); break;
+    case 'ai-enable-next': {
+      // P1-D 的选择（本年行动已执行完）设 autoRenew = true，不扣费；
+      // 不可用学习年的选择登记 pendingNextAvailable。两者都不是立即扣费。
+      const s = G.state;
+      if (isAvailableLearningYear(s, s.turn) && (s.ap || 0) <= 0) { aiSubOf(s).autoRenew = true; }
+      else aiEnableNext(s);
+      autosave('AI 订阅已登记');
+      startYearRefresh();
+      break;
+    }
+    // v1.4.4：OSS 变现机会卡 / 升级卡。
+    case 'oss-offer-accept': {
+      const s = G.state;
+      establishOssIncome(s, id);
+      s.flags.ossOfferTurn = s.turn;
+      autosave('变现来源已建立');
+      startYearRefresh();
+      break;
+    }
+    case 'oss-offer-decline': G.state.flags.ossOfferTurn = G.state.turn; autosave(); startYearRefresh(); break;
+    case 'oss-upgrade-accept': {
+      const s = G.state;
+      if (s.flags.ossIncome) s.flags.ossIncome.tier = 2;
+      s.flags.ossUpgradeOfferTurn = s.turn;
+      autosave('变现已升级');
+      startYearRefresh();
+      break;
+    }
+    case 'oss-upgrade-decline': G.state.flags.ossUpgradeOfferTurn = G.state.turn; autosave(); startYearRefresh(); break;
     case 't5-pick': pickT5(id); break;
     case 't5-sector-pick': pickT5Sector(id); break;
     case 't5-subsector-pick': pickT5Subsector(id); break;
