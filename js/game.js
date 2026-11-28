@@ -39,6 +39,7 @@ function renderStatus() {
 function setScreen(html) {
   screenEl().innerHTML = html;
   renderStatus();
+  applySegment(); // v1.5.0：body[data-seg] 按当前回合取五段色谱
   window.scrollTo(0, 0);
 }
 
@@ -47,6 +48,226 @@ function autosave(note) {
     const el = $('#save-state');
     if (el) el.textContent = '已自动保存' + (note ? ' · ' + note : '');
   }
+}
+
+// ---------- v1.5.0 图形化（v4） ----------
+// 只实现 v4 已冻结的视觉层：不碰机制、状态、判定、RNG、存档结构、
+// 存档码、analytics、data-act 名、元素 id。所有图片本地相对路径，
+// 离线（file://）可用，零外部请求。
+const VISUAL_GENDER_KEY = 'qilu-visual-gender';
+const VISUAL_CG_SEEN_KEY = 'qilu-cg-seen';
+function visualLsGet(k) {
+  try { if (typeof localStorage !== 'undefined') return localStorage.getItem(k); } catch (e) {}
+  return null;
+}
+function visualLsSet(k, v) {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(k, v); } catch (e) {}
+}
+// 性别：标题屏切换，localStorage 持久化，不进存档结构；默认男（v0 原版）。
+// v4 未定性别切换机制——这是本版唯一新增的设计决策，待 Allen 试玩时确认。
+function visualGender() { return visualLsGet(VISUAL_GENDER_KEY) === 'f' ? 'f' : 'm'; }
+function setVisualGender(g) { visualLsSet(VISUAL_GENDER_KEY, g === 'f' ? 'f' : 'm'); }
+// 资产表：key → { dir, file } 单版 / { dir, m, f } 双版。
+// 双版 16 项：H1, C2, C6, S8, K4, C3, C4, G4, M1–M8；单版 26 项。
+// 三个无后缀源文件已按 art-pipeline §3.3 改名：H1 源 = 男，C2/C6 源 = 女。
+const VISUAL_ASSETS = {
+  H1: { dir: 'scenes', m: 'H1_m-home-morning', f: 'H1_f-home-morning' },
+  S1: { dir: 'scenes', file: 'S1-campus-morning' },
+  S2: { dir: 'scenes', file: 'S2-office-night' },
+  S3: { dir: 'scenes', file: 'S3-city-life-dusk' },
+  S4: { dir: 'scenes', file: 'S4-startup-night' },
+  S5: { dir: 'scenes', file: 'S5-family-living-dusk' },
+  S6: { dir: 'scenes', file: 'S6-hospital-corridor' },
+  S7: { dir: 'scenes', file: 'S7-terminus-sunrise' },
+  S8: { dir: 'scenes', m: 'S8_m-rooftop-dusk', f: 'S8_f-rooftop-dusk' },
+  K1: { dir: 'scenes', file: 'K1-t1-gaokao' },
+  K2: { dir: 'scenes', file: 'K2-t5-graduation' },
+  K3: { dir: 'scenes', file: 'K3-t9-layoff' },
+  K4: { dir: 'scenes', m: 'K4_m-t14-crossroads', f: 'K4_f-t14-crossroads' },
+  K5: { dir: 'scenes', file: 'K5-t18-settlement' },
+  C1: { dir: 'cg', file: 'C1-t1-signing' },
+  C2: { dir: 'cg', m: 'C2_m-t9-shock', f: 'C2_f-t9-shock' },
+  C3: { dir: 'cg', m: 'C3_m-t12-love', f: 'C3_f-t12-love' },
+  C4: { dir: 'cg', m: 'C4_m-t14-bet', f: 'C4_f-t14-bet' },
+  C5: { dir: 'cg', file: 'C5-t17-letter' },
+  C6: { dir: 'cg', m: 'C6_m-t18-sunrise', f: 'C6_f-t18-sunrise' },
+  M1: { dir: 'comics', m: 'M1_m-pua', f: 'M1_f-pua' },
+  M2: { dir: 'comics', m: 'M2_m-anxiety', f: 'M2_f-anxiety' },
+  M3: { dir: 'comics', m: 'M3_m-fight', f: 'M3_f-fight' },
+  M4: { dir: 'comics', m: 'M4_m-isolation', f: 'M4_f-isolation' },
+  M5: { dir: 'comics', m: 'M5_m-invisible', f: 'M5_f-invisible' },
+  M6: { dir: 'comics', m: 'M6_m-stage-fear', f: 'M6_f-stage-fear' },
+  M7: { dir: 'comics', m: 'M7_m-solitude', f: 'M7_f-solitude' },
+  M8: { dir: 'comics', m: 'M8_m-seen', f: 'M8_f-seen' },
+  A1: { dir: 'avatars', file: 'A1-father' },
+  A2: { dir: 'avatars', file: 'A2-mother' },
+  A3: { dir: 'avatars', file: 'A3-mentor' },
+  A4: { dir: 'avatars', file: 'A4-laochen' },
+  A5: { dir: 'avatars', file: 'A5-hr' },
+  A6: { dir: 'avatars', file: 'A6-roommate' },
+  A7: { dir: 'avatars', file: 'A7-lover' },
+  A8: { dir: 'avatars', file: 'A8-partner' },
+  G1: { dir: 'memory', file: 'G1-fireflies' },
+  G2: { dir: 'memory', file: 'G2-bicycle' },
+  G3: { dir: 'memory', file: 'G3-food-stall' },
+  G4: { dir: 'memory', m: 'G4_m-umbrella', f: 'G4_f-umbrella' },
+  G5: { dir: 'memory', file: 'G5-ticket' },
+  G6: { dir: 'memory', file: 'G6-flower' },
+};
+function visualSrc(key) {
+  const a = VISUAL_ASSETS[key];
+  if (!a) return '';
+  const stem = a.file || (visualGender() === 'f' ? a.f : a.m);
+  return 'assets/' + a.dir + '/' + stem + '.webp';
+}
+// 全屏 CG（恰好 6 张，每回合至多 1 张）：C1 T1、C2 T9、C3 T12、C4 T14、C5 T17、C6 T18。
+const VISUAL_CG = {
+  C1: { key: 'C1', title: '第一张承诺卡', caption: '18 岁，高考志愿表，笔尖悬在纸面上。' },
+  C2: { key: 'C2', title: '裁员之夜', caption: 'HR 的通知放在桌上，一张纸，一盏灯，其余全暗。', flash: true },
+  C3: { key: 'C3', title: '被看见', caption: '29 岁，有人看着你，说出那句你等了很久的话。' },
+  C4: { key: 'C4', title: '押注前夜', caption: '31 岁，站在天台上，面对一城灯火，张开双臂。' },
+  C5: { key: 'C5', title: '那封信', caption: '34 岁，一封写给自己的信，承诺兑现了。' },
+  C6: { key: 'C6', title: '日出', caption: '35 岁，太阳升起来了。人生不止一条路。' },
+};
+// 回合主场景（v4  placement：T1/T7 未在 v4 色谱表里点名，按描述就近配，见 report）。
+const VISUAL_SCENE_BY_TURN = {
+  1: 'K1', 2: 'S1', 3: 'S1', 4: 'S1', 5: 'K2', 6: 'S2', 7: 'S2', 8: 'S3',
+  10: 'S3', 11: 'S4', 12: 'S3', 13: 'S5', 14: 'K4', 15: 'S2', 16: 'S6', 17: 'G5', 18: 'K5',
+};
+const VISUAL_SCENE_ALT = {
+  K1: '高考志愿表：教室里的一张纸', K2: '毕业典礼：抛起的学位帽', K3: '深夜的办公室',
+  K4: '十字路口：站在天台上面对城市灯火', K5: '35 岁：结算日的清晨',
+  S1: '大学校园的早晨', S2: '深夜的办公室', S3: '黄昏的城市', S4: '创业的深夜',
+  S5: '家里的客厅，黄昏', S6: '医院的走廊', G5: '一张旧车票',
+};
+// 漫画情绪单色（art-pipeline §2.5，每卡只用一种）：M1/M4/M5 孤立灰蓝，M2/M3/M6 焦虑紫，M7/M8 被看见暖橙。
+const VISUAL_COMIC_ACCENT = { M1: '#7c8aa5', M2: '#8b7bb8', M3: '#8b7bb8', M4: '#7c8aa5', M5: '#7c8aa5', M6: '#8b7bb8', M7: '#e07856', M8: '#e07856' };
+// 漫画标题用 v4 自身的主题名（不另写文案）。
+const VISUAL_COMIC_CAPTION = { M1: '职场打压', M2: '焦虑', M3: '争吵', M4: '孤立', M5: '隐形', M6: '舞台恐惧', M7: '自我相处', M8: '被看见' };
+function sceneHeaderHtml(key) {
+  if (!key || !VISUAL_ASSETS[key]) return '';
+  return `<figure class="scene-head"><img src="${visualSrc(key)}" alt="${esc(VISUAL_SCENE_ALT[key] || '')}" loading="lazy"></figure>`;
+}
+function sceneForTurn(turn) { return VISUAL_SCENE_BY_TURN[turn] || ''; }
+function comicHtml(key) {
+  if (!key || !VISUAL_ASSETS[key]) return '';
+  return `<figure class="comic-card" style="--comic-accent:${VISUAL_COMIC_ACCENT[key] || '#8b7bb8'}"><img src="${visualSrc(key)}" alt="内心独白漫画" loading="lazy"><figcaption>${esc(VISUAL_COMIC_CAPTION[key] || '')}</figcaption></figure>`;
+}
+function avatarHtml(key, name) {
+  if (!key || !VISUAL_ASSETS[key]) return '';
+  return `<div class="avatar-row"><img class="avatar" src="${visualSrc(key)}" alt="${esc(name || '')}" loading="lazy"><div class="avatar-name">${esc(name || '')}</div></div>`;
+}
+// 出身卡父母头像：按家庭结构 gating（S1 行文问题不动，见 v1.4.4 test V20-10g）。
+function originAvatarsHtml(s) {
+  const fk = (s.origin && s.origin.familyKey) || '';
+  const father = !['absentFather', 'absentBoth', 'orphan'].includes(fk);
+  const mother = !['absentMother', 'absentBoth', 'orphan'].includes(fk);
+  if (!father && !mother) return '';
+  return `<div class="avatar-row">${father ? avatarHtml('A1', '父亲') : ''}${mother ? avatarHtml('A2', '母亲') : ''}</div>`;
+}
+// 事件卡 NPC 头像（只在事件点名了该 NPC 时出现）。
+function eventAvatarHtml(ev, s) {
+  if (!ev || !ev.id) return '';
+  if (ev.id === 'ev-mentor') return avatarHtml('A3', (s && s.turn <= 4) ? '学长' : '资深同事');
+  if (ev.id === 'ev-rent') return avatarHtml('A6', '室友');
+  return '';
+}
+// 切片决定 NPC 头像（按决定 id）。
+function sliceAvatarHtml(d) {
+  if (!d || !d.id) return '';
+  if (d.id === 'call-laochen') return avatarHtml('A4', '老陈');
+  if (d.id === 'call-partner') return avatarHtml('A8', '合伙人');
+  if (d.id === 'call-mentor') return avatarHtml('A3', '导师');
+  if (d.id === 'hr-talk') return avatarHtml('A5', 'HR');
+  return '';
+}
+// 结算卡漫画：T2–T4 隐形（M5），T10 独处（M7），T17 被看见（M8）。
+function settlementComicHtml(turn) {
+  if (turn === 2 || turn === 3 || turn === 4) return comicHtml('M5');
+  if (turn === 10) return comicHtml('M7');
+  if (turn === 17) return comicHtml('M8');
+  return '';
+}
+// 五段色谱（v4 表：晨光 S0/T5/T12/T17/T18，日常 T2–T4/T10/T11/T13，
+// 暮色 T8/T15/T16，夜色 T6/T9/T14；T1 晨光、T7 日常为就近配，见 report）。
+function segForState(s) {
+  if (!s) return 'morning';
+  if (s.mode === 'slice') return 'night';
+  const t = s.turn || 0;
+  if (t === 0 || t === 1 || t === 5 || t === 12 || t === 17 || t === 18) return 'morning';
+  if (t === 6 || t === 9 || t === 14) return 'night';
+  if (t === 8 || t === 15 || t === 16) return 'dusk';
+  return 'daily';
+}
+function applySegment() {
+  try {
+    if (typeof document !== 'undefined' && document.body && document.body.dataset) {
+      document.body.dataset.seg = segForState(G && G.state);
+    }
+  } catch (e) {}
+}
+// 地铁线：18 站（§2.6）。已完成站 = 数据青圆点，当前站 = 本段主色，未到站 = 暗淡。
+function metroLineHtml(currentTurn) {
+  const cur = (currentTurn && currentTurn > 0) ? currentTurn : 1;
+  const stations = [];
+  for (let t = 1; t <= 18; t++) {
+    const cls = t < cur ? 'done' : (t === cur ? 'now' : '');
+    stations.push(`<span class="st ${cls}" title="T${t} · ${17 + t} 岁">${t}</span>`);
+  }
+  return `<div class="metro-line" aria-label="18 个回合">${stations.join('')}</div>`;
+}
+// CG 门：每回合至多 1 张，点按继续（无自动推进、无倒计时），
+// 正文在图下方独立面板。seen-state 进 localStorage（不进存档）。
+// 门在显示时即记 seen（刷新中途离开也能在图鉴里找回）。
+function cgSeenList() {
+  try {
+    const raw = visualLsGet(VISUAL_CG_SEEN_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+function markCgSeen(cgId) {
+  const seen = cgSeenList();
+  if (seen.indexOf(cgId) < 0) { seen.push(cgId); visualLsSet(VISUAL_CG_SEEN_KEY, JSON.stringify(seen)); }
+}
+function cgGate(cgId, next) {
+  if (!G) return false;
+  G.cgGated = G.cgGated || {};
+  if (G.cgGated[cgId]) return false;
+  const meta = VISUAL_CG[cgId];
+  if (!meta) return false;
+  G.cgGated[cgId] = true;
+  G.__cgNext = next;
+  markCgSeen(cgId);
+  setScreen(`
+    ${meta.flash ? '<div class="cg-flash"></div>' : ''}
+    <div class="fullscreen-cg"><img src="${visualSrc(meta.key)}" alt="${esc(meta.caption)}"><div class="cg-title">${esc(meta.title)}</div></div>
+    <div class="card"><p>${esc(meta.caption)}</p></div>
+    <div class="actions"><button class="primary" data-act="cg-continue">继续</button></div>`);
+  return true;
+}
+function screenCgGallery() {
+  const seen = cgSeenList();
+  const items = Object.keys(VISUAL_CG).map((id) => {
+    const meta = VISUAL_CG[id];
+    const has = seen.indexOf(id) >= 0;
+    return `<div class="card cg-item">${has
+      ? `<img src="${visualSrc(meta.key)}" alt="${esc(meta.caption)}" loading="lazy"><p>${esc(meta.title)}</p><p><button class="opt" data-act="cg-view" data-id="${id}">重看这张</button></p>`
+      : '<div class="cg-locked">未解锁</div>'}</div>`;
+  }).join('');
+  setScreen(`
+    <h1>CG 图鉴</h1>
+    <p class="intro">全屏 CG 只在关键时刻出现，一共 6 张。已经见过的可以在这里重看，没见过的要先在游戏里走到那一刻。</p>
+    <div class="cg-grid">${items}</div>
+    <div class="actions"><button data-act="cg-back">回到标题</button></div>`);
+}
+function screenCgView(cgId) {
+  const meta = VISUAL_CG[cgId];
+  if (!meta) { screenCgGallery(); return; }
+  setScreen(`
+    <div class="fullscreen-cg"><img src="${visualSrc(meta.key)}" alt="${esc(meta.caption)}"><div class="cg-title">${esc(meta.title)}</div></div>
+    <div class="card"><p>${esc(meta.caption)}</p></div>
+    <div class="actions"><button data-act="cg-gallery">回图鉴</button></div>`);
 }
 
 // ---------- S0: title ----------
@@ -60,8 +281,15 @@ function screenTitle() {
   }).join('');
   setScreen(`
     <h1>歧路花开</h1>
+    <div class="hero"><img src="${visualSrc('H1')}" alt="清晨的家门口，阳光照进来" loading="lazy"></div>
     <p class="tagline">人生不止一条路，把不敢做的选择，先在这里演练一遍。</p>
     <p class="intro">《歧路花开》不是人生模拟器，是人生决策演练场。演练从 18 岁开始。每年 3 个行动点，承诺与兑现错开 1–3 年，骰子在签署那一刻封存，兑现时只读档、不重掷。</p>
+    <h2>主角</h2>
+    <p class="muted">主角的样子只影响画面，不影响数值与判定。随时可换，换完立刻生效。</p>
+    <div class="gender-pick">
+      <button class="chip${visualGender() === 'm' ? ' picked' : ''}" data-act="gender-pick" data-id="m">男主角</button>
+      <button class="chip${visualGender() === 'f' ? ' picked' : ''}" data-act="gender-pick" data-id="f">女主角</button>
+    </div>
     <h2>选 2 条执念</h2>
     <p class="muted">开局定死恰好两条，35 岁按这两条结算。只选 1 条或 0 条进不去，系统不会替你补选。</p>
     <div class="chips">${OBSESSIONS.map((o) => `<button class="chip" data-act="obsession" data-id="${o.id}">${o.name}<small>${o.desc}</small></button>`).join('')}</div>
@@ -70,15 +298,17 @@ function screenTitle() {
     <h2>周目位</h2>
     <p class="muted">三个周目位，互相独立，切换不覆盖。每个周目位单独存档。</p>
     <div class="chips">${slots}</div>
+    ${metroLineHtml(save ? save.turn : 0)}
     <div class="actions">
       <button class="primary" data-act="start">开始新的人生</button>
       <button data-act="slice">3 分钟切片：直接进 26 岁</button>
       ${save ? `<button data-act="continue">继续（${save.turn === 0 ? '开局' : 'T' + save.turn + ' · ' + (17 + save.turn) + ' 岁'}）</button>` : ''}
       <button data-act="drill-lobby">免费演练（不改世界线）</button>
+      <button data-act="cg-gallery">CG 图鉴</button>
     </div>
     <h2>功能说明</h2>
     <p class="muted">英文面试：已实现——文本英文面试（英文提问 + 英文作答 + 反馈）。<br>心灵驿站：已实现——文本陪伴疏导（只陪伴，不诊断，不开处方）。<br>语音面试：试运行——浏览器语音识别，不可用时自动转文字输入。<br>免费演练：已实现——家庭沟通 / 面试 / 拒绝不合理要求，自由输入对话，不改正式世界线。</p>
-    <p class="foot">本地存档，不开数据源，不用登录。点「请 AI 审核」才会把点子发给外部 AI；匿名统计可关。存档码可导出 / 导入。v1.4 设计稿见仓库 README。</p>
+    <p class="foot">本地存档，不开数据源，不用登录。点「请 AI 审核」才会把点子发给外部 AI；匿名统计可关。存档码可导出 / 导入。v1.5 设计稿见仓库 README。</p>
     <div class="actions small">
       <button data-act="export">导出存档码</button>
       <button data-act="import">导入存档码</button>
@@ -257,6 +487,7 @@ function screenOrigin() {
   setScreen(`
     <h1>S2 · 出身卡</h1>
     <p class="tagline">你没得选的那部分</p>
+    ${originAvatarsHtml(s)}
     <div class="card">
       <p><b>家庭：</b>${esc(o.card.family)}</p>
       <p><b>父母：</b>${esc(o.card.parents)}</p>
@@ -281,6 +512,7 @@ function screenFragments() {
   setScreen(`
     <h1>S3 · 那 18 年</h1>
     <p class="intro">成长记录是展开层，点开看，默认收起，可以跳过。这一段没有输入框。</p>
+    <div class="mem-strip">${['G1', 'G2', 'G3', 'G4', 'G5', 'G6'].map((k) => `<img src="${visualSrc(k)}" alt="童年记忆" loading="lazy">`).join('')}</div>
     ${o.fragments.map((f, i) => `<details class="fragment"><summary>片段 ${i + 1}${i === o.fragments.length - 1 && o.counter ? ' · 反例' : ''}</summary><p>${esc(f)}</p></details>`).join('')}
     ${era ? `<details class="fragment"><summary>时代大事记（0–18 岁）${eraLog0.length ? ' · ' + eraLog0.length + ' 件进过你家门' : ' · 这一段没有大事进过你家门'}</summary>${eraLog0.length ? eraLog0.map((e) => `<p>${esc(e.text)}</p>`).join('') : '<p>你长大的那 18 年里，时代的大事没有直接砸到你家头上——背景还是那个背景，只是没进你家门。</p>'}<p class="muted">历史事件只按条件进家门（户口、家庭背景、持股……），没中的不会硬塞给你。2025/2026 年的事还没核实，不写进这里。</p></details>` : ''}
     <div class="actions"><button class="primary" data-act="to-transition">继续</button></div>`);
@@ -513,6 +745,8 @@ function screenT1() {
   // v1.4 (P0-1): A 卡已签署时只看已签卡，不重进填报屏——否则刷新/
   // 继续回 T1 还能再签一次 A，钱、家庭线、k 全重算一遍。
   if (s.commitments.A) { showT1Signed(s); return; }
+  // v1.5.0：C1 全屏 CG（T1 唯一全屏图，点按继续；已签 A 不再弹）。
+  if (cgGate('C1', () => screenT1())) return;
   // v1.2 (P0-1): T1 的 AP 只在首次进入时赋值；诊断面板开关、刷新、
   // 重进都不重置它。
   if (!s.flags.t1Entered) { s.flags.t1Entered = true; s.ap = 3; }
@@ -565,6 +799,7 @@ function screenT1() {
     : '';
   setScreen(`
     <h1>T1 · 18 岁 · 高考志愿填报</h1>
+    ${sceneHeaderHtml('K1')}
     <p class="intro">选专业时，有的父母会阻止你报想报的专业，有的不会——从这里开始，你自己做决定。</p>
     <div class="card">
       <p><b>高考总分：${eff}</b>（封存分，选地区时掷出，不可更改）· ${era ? `${region.name} ${era.examYear} 年高考 · ${EXAM_MODE_LABEL[era.mode]} · ${era.track}类` : `${region.name} ${region.year} · ${region.model}${region.track ? ' · ' + region.track + '线' : ''} · 总分 ${region.total}`}</p>
@@ -1359,16 +1594,16 @@ function resolvePublicYear(s, rng) {
 function eventCardHtml(ev, s) {
   const done = !!s.flags.eventChoice;
   if (done) {
-    return `<div class="card"><h2>${esc(ev.title)}</h2><p>${esc(ev.body)}</p><p class="muted">（事件已选，见结算卡。）</p></div>`;
+    return `<div class="card">${eventAvatarHtml(ev, s)}<h2>${esc(ev.title)}</h2><p>${esc(ev.body)}</p><p class="muted">（事件已选，见结算卡。）</p></div>`;
   }
   if (ev.input) {
-    return `<div class="card"><h2>${esc(ev.title)}</h2><p>${esc(ev.body)}</p>
+    return `<div class="card">${eventAvatarHtml(ev, s)}<h2>${esc(ev.title)}</h2><p>${esc(ev.body)}</p>
       <textarea id="idea-text" rows="3" placeholder="${esc(ev.placeholder || '写下你的点子……')}"></textarea>
       <p class="muted" id="idea-hint">写完点「开始这条线」，系统会按你的想法生成专属线（启动成本、里程碑、风险）。钱不够可以先记下来。</p>
       <div class="actions"><button class="primary" data-act="idea-start">开始这条线</button><button data-act="idea-note">先记下来</button></div>
     </div>`;
   }
-  return `<div class="card"><h2>${esc(ev.title)}</h2><p>${esc(ev.body)}</p>
+  return `<div class="card">${eventAvatarHtml(ev, s)}<h2>${esc(ev.title)}</h2><p>${esc(ev.body)}</p>
     <div class="options">${ev.options.map((o, i) => `<button class="opt" data-act="event-pick" data-id="${i}">${esc(o.text)}</button>`).join('')}</div>
   </div>`;
 }
@@ -1567,8 +1802,11 @@ function enterYear(turn) {
   // ev-mentor ships two copies (student / work); pick by life stage.
   if (ev.variants) ev = { ...ev, ...(turn <= 4 ? ev.variants.student : ev.variants.work) };
   s.currentEvent = ev;
+  // v1.5.0：C5 全屏 CG（T17 唯一全屏图，点按继续；继续后回通用年屏）。
+  if (turn === 17 && cgGate('C5', () => startYearRefresh())) return;
   setScreen(`
     <h1>T${turn} · ${17 + turn} 岁</h1>
+    ${sceneHeaderHtml(sceneForTurn(turn))}
     <p class="muted">本年 AP：${s.ap}。每年只能选 3 件，这是全游戏的取舍。</p>
     ${s.flags.industryDown ? '<p class="warn">行业下行期：薪资判定 −20%，晋升成功率 −15%。</p>' : ''}
     ${eraYearCardHtml(s, turn)}
@@ -1651,9 +1889,12 @@ function startYearRefresh() {
   const turn = s.turn;
   // v1.3 (P0-1): 已结算的年份刷新后只看结算卡，不回通用年屏重结算。
   if (s.flags.yearSettledTurn === turn && s.flags.settlement) return renderSettlementCard(s);
+  // v1.5.0：刷新中途回到 T17 通用年屏时，C5 门按需补弹（每局一次）。
+  if (turn === 17 && cgGate('C5', () => startYearRefresh())) return;
   const ev = s.currentEvent;
   setScreen(`
     <h1>T${turn} · ${17 + turn} 岁</h1>
+    ${sceneHeaderHtml(sceneForTurn(turn))}
     <p class="muted">本年 AP：${s.ap}。已选：${s.yearActions.join('、') || '无'}</p>
     ${eraYearCardHtml(s, turn)}
     ${yearExtraCardsHtml(s)}
@@ -1773,6 +2014,7 @@ function renderSettlementCard(s) {
       ${c.evalLine ? `<div><b>年度考核</b><p>${esc(c.evalLine)}</p></div>` : ''}
       ${c.reportLine ? `<div><b>纪律风险</b><p>${esc(c.reportLine)}</p></div>` : ''}
     </div>
+    ${settlementComicHtml(c.turn)}
     ${next === 9 ? `<div class="actions"><button class="primary" data-act="to-slice">进入 T9 · 26 岁${isPublicJob(s) ? '危机' : '裁员'}之夜</button></div>`
       : `<div class="actions"><button class="primary" data-act="year-next" data-id="${next}">进入 T${next} · ${17 + next} 岁</button></div>`}`);
 }
@@ -2252,6 +2494,8 @@ const T12_SCOPE_LABELS = { parents: '只与父母断联', caregiver: '只与奶�
 function screenT12() {
   const s = G.state;
   if (s.commitments.D) { showT12Signed(s); return; }
+  // v1.5.0：C3 全屏 CG（T12 唯一全屏图，点按继续；已签 D 不再弹）。
+  if (cgGate('C3', () => screenT12())) return;
   const intimate = G.t12Intimate || null;
   const boundary = G.t12Boundary || null;
   const cost = G.t12Cost || 'none';
@@ -2267,6 +2511,7 @@ function screenT12() {
   const canSign = intimate && boundary && scopeReady;
   setScreen(`
     <h1>T12 · 29 岁 · 关系锁定</h1>
+    ${sceneHeaderHtml('S3')}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
     ${moneySettlementHtml(s)}
@@ -2274,6 +2519,7 @@ function screenT12() {
     <p class="intro">这一格拆成两件事，各自定：伴侣关系（有没有人跟你过日子）与原生家庭边界（跟家里保持什么距离）。两件事互相独立——可以结婚且断亲，也可以单身且跟家里亲近。</p>
     ${G.kindnessHtml || ''}
     <h2>一、伴侣关系</h2>
+    ${avatarHtml('A7', '伴侣')}
     <div class="options">
       <button class="opt" data-act="t12-intimate" data-id="partner"><b>和伴侣定下来（结婚）</b><span>伴侣的真实想法在签署时封存（H4），T14 押注时见分晓。结婚本身不扣钱，花钱的事在下面另选。</span></button>
       <button class="opt" data-act="t12-intimate" data-id="single"><b>单身</b><span>没有伴侣。单身不等于没有亲密关系能力——人脉与支持网络照样算数。</span></button>
@@ -2319,6 +2565,7 @@ function showT12Signed(s) {
     ${s.flags.estranged && scope === 'parents' ? '<p>只断了父母这条线：奶奶仍是你的监护人，她的照护（T13/T16）与相关事件保留。</p>' : ''}
     ${boundary === 'limited' ? '<p>有限联系：家庭线最高到 +1，过年过节才联系。</p>' : ''}
     <p class="muted">D 在 T13–T18 持续兑现：买房的 AP 代价落在 T13；伴侣共担落在 T14；有没有人陪你扛，落在 T16。</p></div>
+    ${comicHtml('M3')}
     <div class="actions"><button class="primary" data-act="year-next" data-id="13">进入 T13 · 30 岁</button></div>`);
 }
 
@@ -2371,9 +2618,12 @@ const E_LINES = [
 function screenT14() {
   const s = G.state;
   if (s.commitments.E) { showT14Signed(s); return; }
+  // v1.5.0：C4 全屏 CG（T14 唯一全屏图，点按继续；已签 E 不再弹）。
+  if (cgGate('C4', () => screenT14())) return;
   const a = s.attrs;
   setScreen(`
     <h1>T14 · 31 岁 · 押注</h1>
+    ${sceneHeaderHtml('K4')}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
     ${moneySettlementHtml(s)}
@@ -2394,6 +2644,7 @@ function showT14Signed(s) {
     : '';
   setScreen(`
     <h1>承诺卡 E 已签署</h1>
+    ${snap.line === 'startup' ? avatarHtml('A8', '合伙人') : ''}
     <div class="card"><p>${esc(e ? e.text : '')}</p>
     ${snap.line === 'work'
       ? '<p>没有骰子。两年平稳打工，T16 兑现时现金 +4 万，压力 +4。</p>'
@@ -2401,6 +2652,7 @@ function showT14Signed(s) {
       <p>征兆：${esc((s.sealed.E ? s.sealed.E.omens : []).map((o) => o.text).join(' '))}</p>
       ${h6Text ? `<p>${h6Text}</p>` : ''}`}
     <p class="muted">T15 是押注的煎熬期，合伙人开始露真面目；T16 兑现。</p></div>
+    ${comicHtml('M6')}
     <div class="actions"><button class="primary" data-act="year-next" data-id="15">进入 T15 · 32 岁</button></div>`);
 }
 
@@ -2558,6 +2810,7 @@ function screenT16() {
   if (care.kind === 'none' || !s.sealed.H5) {
     setScreen(`
     <h1>T16 · 33 岁 · 兑现</h1>
+    ${sceneHeaderHtml('S6')}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
     ${moneySettlementHtml(s)}
@@ -2585,6 +2838,7 @@ function screenT16() {
     : '是你第一次发现，他们真的会老。';
   setScreen(`
     <h1>T16 · 33 岁 · ${esc(care.careNoun)}倒了</h1>
+    ${sceneHeaderHtml('S6')}
     <p class="intro">没有正确选项的一格。照护总要有人做——出钱、出力、分工，还是找公共服务，没有一种不疼。放弃伴侣或健康不再是必选项。</p>
     ${redemptionCardHtml(s, 'E')}
     <div class="card"><h2>${esc(care.label)}的病（H5 · ${lvl} 级${s.flags.h5Result.checkup ? '，体检 −1 级' : ''}）</h2>
@@ -2608,6 +2862,7 @@ function showT16Signed(s) {
     <h1>承诺卡 F 已签署</h1>
     ${redemptionCardHtml(s, 'E')}
     ${redemptionCardHtml(s, 'F')}
+    ${comicHtml('M7')}
     <div class="actions"><button class="primary" data-act="year-next" data-id="17">进入 T17 · 34 岁</button></div>`);
 }
 
@@ -2646,8 +2901,11 @@ function pickT16(id) {
 function screenT18() {
   const s = G.state;
   const done = !!s.flags.t18Done;
+  // v1.5.0：C6 全屏 CG（T18 唯一全屏图，点按继续；最后一件事做完后不再弹）。
+  if (!done && cgGate('C6', () => screenT18())) return;
   setScreen(`
     <h1>T18 · 35 岁 · 最后一件想做的事</h1>
+    ${sceneHeaderHtml('K5')}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
     ${moneySettlementHtml(s)}
@@ -2764,12 +3022,14 @@ function screenT5() {
   if (s.flags.abroad) {
     setScreen(`
     <h1>T5 · 22 岁 · 出国留学已定</h1>
+    ${sceneHeaderHtml('K2')}
     <div class="card"><p>${s.flags.abroad.funding === 'family' ? '家里出了 ' + ABROAD_COST + ' 万。' : '贷了 ' + ABROAD_COST + ' 万，Debt +2。'}你去国外读一年书：专业 +10，表达 +10，人脉 +5。T7（24 岁）回国再选工作。</p></div>
     <div class="actions"><button class="primary" data-act="year-next" data-id="6">进入 T6 · 23 岁</button></div>`);
     return;
   }
   setScreen(`
     <h1>T5 · 22 岁 · 毕业去向</h1>
+    ${sceneHeaderHtml('K2')}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
     ${moneySettlementHtml(s)}
@@ -2894,6 +3154,7 @@ function screenT6() {
     : drilledWang ? '你之前在演练里跟王姐聊过，她那句“先告诉我你做到哪一步了”你还记得。' : '';
   setScreen(`
     <h1>T6 · 23 岁 · 入职第一年</h1>
+    ${sceneHeaderHtml('S2')}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
     ${moneySettlementHtml(s)}
@@ -2915,6 +3176,7 @@ function pickT6(id) {
   setScreen(`
     <h1>站队已定</h1>
     <div class="card"><p>${id === 'none' ? '你谁也没站。办公室的风往哪边吹，都跟你无关——暂时。' : '你站了队。这条线的好处和代价，未来三年会慢慢找上门。'}</p></div>
+    ${comicHtml('M1')}
     <div class="actions"><button class="primary" data-act="year-next" data-id="7">进入 T7 · 24 岁</button></div>`);
 }
 
@@ -2927,12 +3189,14 @@ function screenT5Clinical() {
     const label = { residency: '毕业后规培 3 年', 'master-pro': '考研专硕（并轨，四证合一）', 'master-academic': '考研学硕' }[done.path] || done.path;
     setScreen(`
     <h1>T5 · 22 岁 · 方向已定</h1>
+    ${sceneHeaderHtml('K2')}
     <div class="card"><p>你选了「${label}」。临床五年制，23 岁毕业，工作到时再选。</p></div>
     <div class="actions"><button class="primary" data-act="year-next" data-id="6">进入 T6 · 23 岁</button></div>`);
     return;
   }
   setScreen(`
     <h1>T5 · 22 岁 · 临床医学：还没毕业</h1>
+    ${sceneHeaderHtml('K2')}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
     ${moneySettlementHtml(s)}
@@ -2991,6 +3255,7 @@ function screenAbroadYear() {
   const s = G.state;
   setScreen(`
     <h1>T6 · 23 岁 · 在国外读书</h1>
+    ${sceneHeaderHtml('S1')}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
     ${moneySettlementHtml(s)}
@@ -3006,6 +3271,7 @@ function screenReturnJobPick(kind) {
     : '在国外读了一年书，回来了：24 岁，工作现在选。承诺卡 B 现在签。';
   setScreen(`
     <h1>${title}</h1>
+    ${sceneHeaderHtml(kind === 'clinical' ? 'S6' : 'S2')}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
     ${moneySettlementHtml(s)}
@@ -3706,6 +3972,8 @@ function enterSlice(direct) {
     return;
   }
   autosave('进入 T9 切片');
+  // v1.5.0：C2 全屏 CG（T9 唯一全屏图，点按继续；只在第 1 个决定前弹一次）。
+  if (s.sliceStep === 0 && cgGate('C2', () => renderSliceDecision())) return;
   renderSliceDecision();
 }
 
@@ -3782,16 +4050,18 @@ function renderSliceDecision() {
   const intro = branch === 'employed' ? T9_SLICE.intro : (T9_SLICE.branchIntros[branch] || T9_SLICE.intro);
   setScreen(`
     <h1>T9 · 26 岁 · ${branch === 'employed' ? '裁员之夜' : '危机之夜'}</h1>
+    ${s.sliceStep === 0 ? sceneHeaderHtml('K3') : ''}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
     ${aiToolsHtml(s)}
     <p class="intro">${esc(intro)}</p>
     ${s.flags.t9Crisis ? `<p class="muted">背景：${s.flags.t9Crisis.crisisYear} 年${esc(s.flags.t9Crisis.label)}${s.flags.t9Crisis.fictional ? '（架空推演）' : ''}——这就是你撞上的那场危机。</p>` : ''}
     <p class="muted">切片用时 ${elapsed} 秒 · 第 ${s.sliceStep + 1} 个决定 / 共 3 个 · 第一个决定在 90 秒内出现（本切片直接开局即是）。</p>
-    <div class="card big"><h2>${esc(d.title)}</h2><p>${esc(d.body)}</p>
+    <div class="card big"><h2>${esc(d.title)}</h2>${sliceAvatarHtml(d)}<p>${esc(d.body)}</p>
       <div class="options">${options.map((o, i) => `<button class="opt" data-act="slice-pick" data-id="${i}"><b>${esc(o.text)}</b></button>`).join('')}</div>
       ${options.capNote ? `<p class="muted">${esc(options.capNote)}</p>` : ''}
     </div>
+    ${s.sliceStep === 1 ? comicHtml('M2') : ''}
     <p class="muted">每个决定都会封存并自动保存。承诺 C（${branch === 'employed' ? '裁员应对' : '危机应对'}）兑现从 T10 开始。</p>`);
 }
 
@@ -4693,6 +4963,28 @@ document.addEventListener('click', (e) => {
     }
     case 'back': G.resetArmed = false; screenTitle(); break;
     case 'title': G.resetArmed = false; screenTitle(); break;
+    case 'gender-pick': {
+      // v1.5.0：性别切换（标题屏，localStorage，不进存档）。
+      // screenTitle 会清掉已选执念/难度——切换前存下，切完恢复。
+      if (id === 'm' || id === 'f') setVisualGender(id);
+      const obs = new Set(G.pickedObsessions || []);
+      const diff = G.pickedDifficulty;
+      screenTitle();
+      G.pickedObsessions = obs;
+      G.pickedDifficulty = diff;
+      refreshChips();
+      break;
+    }
+    case 'cg-continue': {
+      // v1.5.0：全屏 CG 点按继续——回到门里存好的下一步。
+      const next = G.__cgNext;
+      G.__cgNext = null;
+      if (typeof next === 'function') next();
+      break;
+    }
+    case 'cg-gallery': screenCgGallery(); break;
+    case 'cg-view': screenCgView(id); break;
+    case 'cg-back': G.resetArmed = false; screenTitle(); break;
   }
 });
 

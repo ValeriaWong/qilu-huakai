@@ -355,6 +355,7 @@ function refreshAndReenter(turn) {
   eraState({ birthYear: 1995, examYear: 2013 });
   ctx(`G.state.flags.employment = 'startup'; G.state.ventures = [{ id: 'v1', name: 'x', archetype: 'ai-tool', status: 'active', stage: 0, createdTurn: 5 }];`);
   ctx('enterSlice()');
+  click('cg-continue'); // v1.5.0：C2 全屏 CG，点按继续进切片第 1 个决定
   check('V15-34 P0-7 startup: no H2, crisis night (not 裁员之夜）', ctx('G.state.flags.h2') === null && screenHtml().includes('危机之夜') && !screenHtml().includes('裁员之夜'));
   check('V15-35 P0-7 startup branch is 创业危机', ctx('t9Branch(G.state)') === 'startup');
 }
@@ -584,6 +585,7 @@ function refreshAndReenter(turn) {
     t9State();
     ctx(`G.state.flags.consecFails = 2;`);
     ctx('startYear(17)');
+    click('cg-continue'); // v1.5.0：C5 全屏 CG，点按继续进 T17 屏
   }
   streak2State();
   const stressBefore = ctx('G.state.attrs.stress');
@@ -612,9 +614,11 @@ function refreshAndReenter(turn) {
   t9State();
   ctx(`G.state.flags.consecFails = 2;`);
   ctx('startYear(17)');
+  click('cg-continue'); // v1.5.0：C5 全屏 CG，点按继续进 T17 屏
   click('kindness-decline');
   check('V15-95 P1-7 decline: offer gone this year, streak stays 2', !screenHtml().includes('接受这份帮助') && ctx('G.state.flags.consecFails') === 2);
   ctx('startYear(18)');
+  click('cg-continue'); // v1.5.0：C6 全屏 CG，点按继续进 T18 屏
   check('V15-96 P1-7 decline re-offers next year (streak still >= 2)', screenHtml().includes('意外的善意') && screenHtml().includes('接受这份帮助'));
 }
 {
@@ -638,6 +642,7 @@ function refreshAndReenter(turn) {
   };
   G.state.flags.consecFails = 2; G.state.attrs.network = 20;`);
   ctx('startYear(17)');
+  click('cg-continue'); // v1.5.0：C5 全屏 CG，点按继续进 T17 屏
   check('V15-98 P1-7 hostile NPCs: offer still appears, from community/stranger — not from a hostile NPC', screenHtml().includes('意外的善意') && (screenHtml().includes('社区服务中心的工作人员') || screenHtml().includes('一位陌生人')));
 }
 

@@ -119,6 +119,7 @@ function toT1Era(examYear, h0value, familyKey, base) {
   ctx(`G.state.sealed.H0 = { value: ${h0value}, omens: [{ text: '你妈说隔壁家孩子学了会计。' }] };`);
   ctx(gaokaoCtx(examYear, base === undefined ? 600 : base));
   ctx('screenT1()');
+  click('cg-continue'); // v1.5.0：C1 全屏 CG，点按继续进 T1 屏
 }
 // Pure-function era admission (same shape as test-v08's helper).
 function eraAdm(year, track, base, major) {
@@ -197,6 +198,7 @@ function eraAdm(year, track, base, major) {
   eraState({ birthYear: 1995, examYear: 2013 });
   ctx('enterSlice()');
   check('T9-06 enterSlice seals t9Crisis 2013 -> 2021 双减', (() => { const c = ctx('G.state.flags.t9Crisis'); return c && c.crisisYear === 2021 && c.label === '双减' && c.fictional === false; })(), JSON.stringify(ctx('G.state.flags.t9Crisis')));
+  click('cg-continue'); // v1.5.0：C2 全屏 CG，点按继续进切片第 1 个决定
   check('T9-06 slice screen shows the crisis background', screenHtml().includes('2021 年双减'));
   const h2first = JSON.stringify(ctx('G.state.flags.h2'));
   ctx('enterSlice()');
@@ -446,10 +448,12 @@ function eraAdm(year, track, base, major) {
   // Slice contact substitution: the first decision IS call-laochen.
   eraState({ birthYear: 1984, examYear: 2002 });
   ctx('enterSlice()');
+  click('cg-continue'); // v1.5.0：C2 全屏 CG，点按继续进切片第 1 个决定
   check('CS-07 T9 2010 (crisis year) slice uses QQ消息， not 微信', screenHtml().includes('先发QQ消息探探口风') && !screenHtml().includes('微信'), screenHtml().slice(0, 200));
   check('CS-07 slice option seal uses QQ消息', ctx('G.sliceOptions')[1].seal.includes('QQ消息'));
   eraState({ birthYear: 1997, examYear: 2015 });
   ctx('enterSlice()');
+  click('cg-continue'); // v1.5.0：C2 全屏 CG，点按继续进切片第 1 个决定
   check('CS-07 T9 2023 slice keeps 微信', screenHtml().includes('先发微信探探口风'));
 }
 

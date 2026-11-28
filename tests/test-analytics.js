@@ -126,6 +126,7 @@ const lastEvent = (name) => events(name)[events(name).length - 1];
     G.state.flags.gaokao = { region: 'shandong' };
     G.state.obsessions = ['freedom'];`);
   ctx('screenT1()');
+  click('cg-continue'); // v1.5.0：C1 全屏 CG，点按继续进 T1 屏
   check('ANALYTICS-10 session_start fires on screenT1 with config',
     events('session_start').length === 1
     && lastEvent('session_start').body.data.difficulty === 'normal'

@@ -57,3 +57,101 @@ table.compare th, table.compare td { border: 1px solid var(--line); padding: 8px
 .page-foot { text-align: center; color: var(--muted); font-size: 12px; padding: 0 20px 24px; }
 .foot-btn { background: none; border: none; padding: 0; font-size: 12px; color: var(--muted); text-decoration: underline; }
 @media (max-width: 560px) { .settle { grid-template-columns: 1fr; } h1 { font-size: 22px; } }
+
+/* ===== v1.5.0 图形化（v4，art-pipeline-v4.md §2，v0 锁定） ===== */
+/* 只用 spec 中的 hex，不自创颜色。浅底段金/叶绿/淡青不可做正文（只做填充/高亮）；
+   色板无红：压力、失败不用红色表达，用文字 + 琥珀表达。 */
+:root {
+  --gold: #e8a13a; --amber: #f5a623; --teal: #7fd4d1;
+  --t-fast: 100ms; --t-std: 250ms; --t-slow: 400ms; --t-hero: 700ms;
+  /* 默认 = 晨光段（标题屏） */
+  --accent: #e8a13a;
+  --opt-bg: #fdf8ec; --opt-line: #d9cbab; --opt-picked: #f9ecc9;
+  --btn-bg: #2b2620; --btn-ink: #fffaf0;
+  --topbar-bg: #fffaf0; --topbar-ink: #2b2620;
+}
+body[data-seg="morning"] { --bg: #f6efe0; --card: #fffaf0; --ink: #2b2620; --muted: #6b6257; --line: #e6dcc6; --accent: #e8a13a; --opt-bg: #fdf8ec; --opt-line: #d9cbab; --opt-picked: #f9ecc9; --btn-bg: #2b2620; --btn-ink: #fffaf0; --topbar-bg: #fffaf0; --topbar-ink: #2b2620; }
+body[data-seg="daily"] { --bg: #f2f0ea; --card: #ffffff; --ink: #2e2e2e; --muted: #6f6a5e; --line: #ddd8cb; --accent: #a8c8d8; --opt-bg: #faf9f4; --opt-line: #d3ccba; --opt-picked: #e9f1f3; --btn-bg: #2e2e2e; --btn-ink: #ffffff; --topbar-bg: #ffffff; --topbar-ink: #2e2e2e; }
+body[data-seg="dusk"] { --bg: #3a3348; --card: #453e58; --ink: #ece7dd; --muted: #b3a9c2; --line: #564e6d; --accent: #d9a441; --opt-bg: #3f3850; --opt-line: #655c80; --opt-picked: #54452e; --btn-bg: #ece7dd; --btn-ink: #3a3348; --topbar-bg: #453e58; --topbar-ink: #ece7dd; }
+body[data-seg="night"] { --bg: #0e1424; --card: #151d33; --ink: #e6eaf0; --muted: #b0bdcc; --line: #232c44; --accent: #f5a623; --opt-bg: #1a2340; --opt-line: #2c3a5e; --opt-picked: #2a2416; --btn-bg: #e6eaf0; --btn-ink: #0e1424; --topbar-bg: #151d33; --topbar-ink: #e6eaf0; }
+/* 漫画段（§2.5）：跨回合情绪，不占回合主色；v1.5.0 只作漫画卡组件配色，body 不切到 comic。
+   选项色复用晨光段（v4 未定义漫画段选项色，纸白暖调一致）。 */
+body[data-seg="comic"] { --bg: #fbf7ef; --card: #ffffff; --ink: #26221e; --muted: #6b6156; --line: #e6dcc6; --accent: #e07856; --opt-bg: #fdf8ec; --opt-line: #d9cbab; --opt-picked: #f9ecc9; --btn-bg: #26221e; --btn-ink: #fbf7ef; --topbar-bg: #fbf7ef; --topbar-ink: #26221e; }
+
+/* 顶栏底色按当前节拍取色（§2.6），不再全游戏一套夜色。 */
+#topbar { background: var(--topbar-bg); color: var(--topbar-ink); border-bottom: 1px solid var(--line); }
+/* 选项与主按钮按段取色；选中底 = 段内选中底（墨色正文，非反白）。 */
+.chip, .slot { background: var(--opt-bg); border-color: var(--opt-line); }
+.actions button, .opt { background: var(--opt-bg); border-color: var(--opt-line); }
+.chip.picked, .slot.picked { background: var(--opt-picked); color: var(--ink); border-color: var(--accent); }
+.chip.picked small { color: var(--muted); }
+button.primary { background: var(--btn-bg); color: var(--btn-ink); border-color: var(--btn-bg); }
+.bar-fill { background: var(--accent); }
+/* 固定浅色盒（警告/输入框）配固定深色文字，深底段也可读。 */
+.warn { color: #2b2620; }
+input[type="text"], textarea { color: #2e2e2e; }
+/* 标签改中性（原浅蓝在深底段墨色文字不可读）。 */
+.tag { background: var(--card); border-color: var(--line); color: var(--muted); }
+
+/* 压力三档：类名不变，颜色按段取。深底段冷静用数据青（夜色段实测可做文字），
+   紧绷/崩用琥珀，崩加粗区分；浅底段档位名用墨色正文，崩档前加琥珀圆点（文字 + 琥珀）。 */
+body[data-seg="dusk"] .stress-green, body[data-seg="night"] .stress-green { color: #7fd4d1; }
+body[data-seg="dusk"] .stress-yellow, body[data-seg="night"] .stress-yellow { color: #f5a623; }
+body[data-seg="dusk"] .stress-red, body[data-seg="night"] .stress-red { color: #f5a623; font-weight: 700; }
+body[data-seg="morning"] .stress-green, body[data-seg="daily"] .stress-green, body[data-seg="comic"] .stress-green,
+body[data-seg="morning"] .stress-yellow, body[data-seg="daily"] .stress-yellow, body[data-seg="comic"] .stress-yellow,
+body[data-seg="morning"] .stress-red, body[data-seg="daily"] .stress-red, body[data-seg="comic"] .stress-red { color: var(--ink); }
+body[data-seg="morning"] .stress-red::before, body[data-seg="daily"] .stress-red::before, body[data-seg="comic"] .stress-red::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f5a623; margin-right: 4px; }
+
+/* 场景头图 16:5（v4：1536×1024 裁成 16:5，CSS object-fit 裁切，不破坏原图）。 */
+.scene-head { margin: 0 0 16px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.scene-head img { display: block; width: 100%; aspect-ratio: 16 / 5; object-fit: cover; object-position: center; animation: scene-in var(--t-slow) ease-out; }
+.hero { margin: 0 0 16px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.hero img { display: block; width: 100%; aspect-ratio: 16 / 5; object-fit: cover; object-position: center; animation: scene-in var(--t-slow) ease-out; }
+/* 头像（v4 样张 72px 桌面 / 56px 移动）。 */
+.avatar-row { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; }
+.avatar { flex: 0 0 auto; width: 72px; height: 72px; border-radius: 50%; object-fit: cover; border: 2px solid var(--line); }
+.avatar-name { font-size: 13px; color: var(--muted); margin-top: 4px; }
+/* 漫画卡：纸白底 + 墨线 + 情绪单色边（§2.5，每卡只用一种情绪色，单色只做装饰不做文字）。 */
+.comic-card { background: #fbf7ef; border: 1px solid #26221e; border-left: 6px solid var(--comic-accent, #8b7bb8); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.comic-card img { display: block; width: 100%; border-radius: 6px; }
+.comic-card figcaption { font-size: 13px; color: #6b6156; margin-top: 8px; }
+/* 全屏 CG：700ms 揭示；标题叠底部渐变遮罩（金字 on 深墨 6.85:1），正文在下方独立面板。 */
+.fullscreen-cg { position: relative; margin-bottom: 12px; }
+.fullscreen-cg img { display: block; width: 100%; border-radius: 10px; animation: cg-reveal var(--t-hero) ease-out; }
+.fullscreen-cg .cg-title { position: absolute; left: 0; right: 0; bottom: 0; padding: 48px 16px 12px; background: linear-gradient(to top, rgba(11, 13, 24, .82), rgba(11, 13, 24, 0)); color: #e8a13a; font-size: 20px; font-weight: 700; border-radius: 0 0 10px 10px; }
+/* T9 冲击白闪（0.15s，仅 T9；减动效时取消）。 */
+.cg-flash { position: fixed; inset: 0; background: #ffffff; pointer-events: none; opacity: 0; animation: cg-flash .15s ease-out; z-index: 50; }
+/* 地铁线：18 站（§2.6）。已完成站 = 数据青圆点；当前站 = 本段主色；未到达站 = 暗淡。 */
+.metro-line { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 12px 0 16px; }
+.metro-line .st { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); background: var(--card); color: var(--muted); font-size: 10px; display: flex; align-items: center; justify-content: center; }
+.metro-line .st.done { background: #7fd4d1; border-color: #7fd4d1; color: #0e1424; }
+.metro-line .st.now { background: var(--accent); border-color: var(--accent); color: #0e1424; font-weight: 700; }
+/* 记忆碎片小图。 */
+.mem-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.mem-strip img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+/* 性别切换（标题屏）。 */
+.gender-pick { display: flex; gap: 8px; margin: 12px 0 16px; }
+/* CG 图鉴。 */
+.cg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 12px; }
+.cg-item img { width: 100%; border-radius: 8px; }
+.cg-locked { aspect-ratio: 3 / 2; display: flex; align-items: center; justify-content: center; background: var(--card); border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; }
+
+/* 动效：场景 400ms 淡入 + 轻推；全屏 CG 700ms 揭示；选项正文读完后延迟约 0.9 秒淡入（v3 保留，透明度动画，按钮全程可点）。 */
+@keyframes scene-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes cg-reveal { from { opacity: 0; transform: scale(1.03); } to { opacity: 1; transform: scale(1); } }
+@keyframes cg-flash { 0% { opacity: 0; } 50% { opacity: .85; } 100% { opacity: 0; } }
+@keyframes opt-in { from { opacity: 0; } to { opacity: 1; } }
+.options .opt, .actions button { animation: opt-in var(--t-std) ease-out .9s both; }
+
+/* 减动效：全部停，选项直接显示。 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* 375px 档：头像与记忆小图 56px。 */
+@media (max-width: 560px) {
+  .avatar { width: 56px; height: 56px; }
+  .mem-strip img { width: 56px; height: 56px; }
+  .fullscreen-cg .cg-title { font-size: 17px; }
+}

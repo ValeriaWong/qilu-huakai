@@ -160,6 +160,7 @@ function eraState(province, year, track, base) {
 // era T1 flow, from a 1997-born state
 freshState({ birthYear: 1997, examYear: 2015 });
 ctx('screenT1();');
+click('cg-continue'); // v1.5.0：C1 全屏 CG，点按继续进 T1 屏
 check('ERA-10 era T1 shows the region picker with the exam year', screenHtml().includes('2015 年高考'));
 click('t1-era-region-pick', 'shandong');
 check('ERA-10 region pick goes to the track screen (文/理）', screenHtml().includes('选科类') && screenHtml().includes('文类') && screenHtml().includes('理类'));
@@ -191,11 +192,13 @@ check('ERA-10 fallback choice recorded, flow enters T2', ctx('G.state.flags.fall
 {
   freshState();
   ctx(`G.state.flags.gaokao = { region: 'liaoning', base: 400, line1: 344, specialLine: 508 }; screenT1();`);
+  click('cg-continue'); // v1.5.0：C1 全屏 CG，点按继续进 T1 屏
   check('ERA-11 legacy save shows 2026 lines (一段线 344)', screenHtml().includes('一段线 344') && !screenHtml().includes('年高考 · '));
   const adm = ctx(`resolveAdmission(G.state, '艺术设计', 1.3)`);
   check('ERA-11 legacy resolver still works (400 vs 艺术设计线 344 -> 本科 k1.3)', adm.tier === '本科' && adm.k === 1.3, JSON.stringify(adm));
   freshState();
   ctx('screenT1();');
+  click('cg-continue'); // v1.5.0：C1 全屏 CG，点按继续进 T1 屏
   check('ERA-11 no-era run shows the legacy region picker', screenHtml().includes('你在哪里参加高考？') && !screenHtml().includes('年高考'));
 }
 

@@ -60,6 +60,7 @@ function toT1Region() {
     G.state.origin = { familyKey: 'model', attrs: { money: 5, health: 85, stress: 10 } };
     G.state.flags.familySafety = '家里能接住你一次，但只有一次。';
     screenT1();`);
+  click('cg-continue'); // v1.5.0：C1 全屏 CG，点按继续进 T1 屏
 }
 
 // ---------- region data (real 2026 numbers) ----------

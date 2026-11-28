@@ -18,8 +18,8 @@
 //   D：影响力 ≥30 触发诱惑；拒绝无事；接兼职有 20%/年举报链
 //     （警告 → 留置/双规，2018 年为界）；下海离开体制内。
 // Harness: same vm sandbox + DOM stub as test-v17 (plus confirm stub).
-// 页脚约定（git 历史核实）：页脚只写大版本.小版本（v1.4.1 的页脚是
-// v1.4），所以 v1.4.2 的页脚仍是 v1.4，不改——V18-44 锁定这一约定。
+// 页脚约定（git 历史核实）：页脚只写大版本.小版本（v1.4.4 的页脚是
+// v1.4），v1.5.0 图形化 bump 到 v1.5——V18-44 锁定这一约定。
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
@@ -368,6 +368,7 @@ function toT5Exam() {
   // 进切片不封 H2。
   pubT8State();
   ctx('enterSlice(false)');
+  click('cg-continue'); // v1.5.0：C2 全屏 CG，点按继续进切片第 1 个决定
   check('V18-22 体制内进 T9 切片：不封 H2，危机之夜，第一件事是找老前辈',
     ctx('G.state.flags.h2') === null && ctx('G.state.turn') === 9 && screenHtml().includes('危机之夜') && !screenHtml().includes('裁员之夜') && screenHtml().includes('老前辈') && !screenHtml().includes('劳动合同法') && !screenHtml().includes('裁员'));
   check('V18-23 public 三件事：call-senior / review-response / transfer-home（借调外地，不再沿用大厂 borrow-home 的空窗期文案）',
@@ -390,6 +391,7 @@ function toT5Exam() {
     G.state.flags.jobProfile = { employerType: 'bigtech', sector: 'internet', sectorName: '互联网', subsector: null, policyExposure: false, salaryAnnual: 18, startTurn: 5 };
     G.state.commitments.B = { text: '第一份工作：大厂', signedAt: 'T5', dueTurn: 6, snapshot: {} };`);
   ctx('enterSlice(false)');
+  click('cg-continue'); // v1.5.0：C2 全屏 CG，点按继续进切片第 1 个决定
   check('V18-27a 回归：大厂进切片封 H2，裁员之夜，第一件事找老陈',
     ctx('G.state.flags.h2') !== null && typeof ctx('G.state.flags.h2').chance === 'number' && screenHtml().includes('裁员之夜') && screenHtml().includes('老陈'));
   check('V18-27b 回归：大厂三件事仍是 call-laochen / hr-talk / borrow-home，hr-talk 仍讲劳动合同法',
@@ -531,7 +533,7 @@ function toT5Exam() {
 // ---------- 页脚约定 + 回归冒烟 ----------
 {
   ctx(`G = { state: null, rng: makeRng(999), meta: loadMeta(), pickedObsessions: new Set(), pickedDifficulty: 'normal', pickedSlot: 1 }; screenTitle();`);
-  check('V18-44 页脚仍写 v1.4 设计稿（大版本.小版本约定，v1.4.2 不 bump 页脚）', screenHtml().includes('v1.4 设计稿见仓库 README') && !screenHtml().includes('v1.4.2 设计稿'));
+  check('V18-44 页脚写 v1.5 设计稿（大版本.小版本约定，v1.5.0 bump 页脚）', screenHtml().includes('v1.5 设计稿见仓库 README') && !screenHtml().includes('v1.4 设计稿'));
   eraState({ birthYear: 1995, examYear: 2013, turn: 2 });
   ctx('startYear(2)');
   check('V18-45a 回归：年屏正常渲染（事件 + 行动 + 考证卡）', screenHtml().includes('今年的行动') && screenHtml().includes('考证') && screenHtml().includes('系统学习'));

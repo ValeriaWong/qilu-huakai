@@ -448,9 +448,9 @@ function eState(o) {
   check('V17-55 总结页（语音）：返回演练回到演练列表，不是标题屏', screenHtml().includes('免费演练（不改世界线）') && !screenHtml().includes('<h1>歧路花开</h1>'));
 }
 {
-  // v1.4.1: title-screen footer tracks the current version.
+  // v1.5.0: title-screen footer tracks the current version (v1.5).
   ctx(`G = { state: null, rng: makeRng(999), meta: loadMeta(), pickedObsessions: new Set(), pickedDifficulty: 'normal', pickedSlot: 1 }; screenTitle();`);
-  check('V17-56 标题屏页脚：写 v1.4 设计稿，不再写 v1.3', screenHtml().includes('v1.4 设计稿见仓库 README') && !screenHtml().includes('v1.3 设计稿'));
+  check('V17-56 标题屏页脚：写 v1.5 设计稿，不再写 v1.4', screenHtml().includes('v1.5 设计稿见仓库 README') && !screenHtml().includes('v1.4 设计稿'));
 }
 
 console.log(failures === 0 ? 'ALL PASS (v17)' : failures + ' FAILURE(S) (v17)');

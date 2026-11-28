@@ -58,6 +58,7 @@ function click(act, id) {
 }
 function setGaokao(base, bonus) {
   ctx(`G.state.flags.gaokao = { region: 'shandong', base: ${base}, bonus: ${bonus || 0}, line1: 442, specialLine: 525 }; screenT1();`);
+  click('cg-continue'); // v1.5.0：C1 全屏 CG，点按继续进 T1 屏（门已过时为空操作）
 }
 function freshState() {
   ctx(`G = { state: newRun(12345, { difficulty: 'normal' }), rng: makeRng(12345), meta: loadMeta(), pickedObsessions: new Set(), pickedDifficulty: 'normal', pickedSlot: 1 };

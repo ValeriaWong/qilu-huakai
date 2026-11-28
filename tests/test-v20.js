@@ -745,12 +745,13 @@ return a && ctx('G.state.flags.aiSub.autoRenew') === true && ctx('G.state.flags.
 })());
 // 特殊年订阅入口可达（折叠条目）：T5/T6/T12/T14/T16/T18 + T9 切片屏。
 check('V20-06j special-year AI entry reachable', (() => {
-const hasEntry = (t) => { eraState({ birthYear: 2008, examYear: 2026, turn: t - 1, attrs: { money: 5, stress: 20}}); ctx(`startYear(${t})`); return screenHtml().includes('<details') && screenHtml().includes('AI 助手');};
+const hasEntry = (t) => { eraState({ birthYear: 2008, examYear: 2026, turn: t - 1, attrs: { money: 5, stress: 20}}); ctx(`startYear(${t})`); click('cg-continue'); return screenHtml().includes('<details') && screenHtml().includes('AI 助手');};
 const a = hasEntry(5) && hasEntry(6) && hasEntry(12) && hasEntry(14) && hasEntry(16) && hasEntry(18);
 // T9 切片屏：t9State + enterSlice 渲染的决策屏含折叠 AI 入口。
 t9State({ attrs: { money: 5, health: 70, skill: 70, express: 50, network: 60, influence: 20, stress: 20, debt: 0, family: 0}});
 ctx(`G.state.flags.era = { birthYear: 2008, examYear: 2026}; G.state.flags.hiddenPlots = { internet: { unlocked: true}};`);
 ctx('enterSlice()');
+click('cg-continue'); // v1.5.0：C2 全屏 CG，点按继续进切片第 1 个决定
 const b = screenHtml().includes('AI 助手');
 return a && b;
 })());

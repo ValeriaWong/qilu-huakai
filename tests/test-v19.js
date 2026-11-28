@@ -584,6 +584,7 @@ function toT5Exam() {
   eraState({ birthYear: 1995, examYear: 2013, turn: 1 });
   ctx(`G.state.flags.gaokao = { region: 'shandong', base: 500, line1: 442, specialLine: 525 };`);
   ctx('screenT1();');
+  click('cg-continue'); // v1.5.0：C1 全屏 CG，点按继续进 T1 屏
   check('V19-25b 山东分数卡：写“特殊类型批已取消”，不再出现“特殊类型线 525”',
     screenHtml().includes('特殊类型批已取消') && !screenHtml().includes('特殊类型线 525'));
   // showT5Signed 的“进入 T6”按钮：year-next 到 T6，不再回 T2。

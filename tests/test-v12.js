@@ -143,6 +143,7 @@ function endYearTo(next) {
 {
   t9State();
   ctx('startYear(12)');
+  click('cg-continue'); // v1.5.0：C3 全屏 CG，点按继续进 T12 屏
   check('D-01 T12 screen: two dimensions, no die promised', screenHtml().includes('关系锁定') && screenHtml().includes('和伴侣定下来') && screenHtml().includes('断亲') && screenHtml().includes('单身') && screenHtml().includes('有限联系') && screenHtml().includes('两件事互相独立'));
   click('t12-intimate', 'partner');
   check('D-02a partner picked but not signed: cash untouched, no H4 yet', ctx('G.state.attrs.money') === 40 && !ctx('G.state.sealed.H4') && !ctx('G.state.commitments.D'));
@@ -406,6 +407,7 @@ function endYearTo(next) {
   // E fail, health 50, no partner -> fail -> streak 3, still >= 2.
   click('t16-pick', 'fund');
   click('year-next', '17');
+  click('cg-continue'); // v1.5.0：C5 全屏 CG，点按继续进 T17 屏
   check('K-03 T17 opens with 意外的善意 offer (accept / defer / decline)', screenHtml().includes('意外的善意') && screenHtml().includes('接受这份帮助') && screenHtml().includes('先留着') && screenHtml().includes('不用了'));
   click('kindness-accept');
   check('K-04 kindness accept: stress −8 and resets the streak', ctx('G.state.flags.consecFails') === 0 && ctx('G.state.flags.kindnessTurn') === 17, 'consecFails=' + ctx('G.state.flags.consecFails'));
@@ -417,6 +419,7 @@ function endYearTo(next) {
 {
   t9State();
   ctx('startYear(18)');
+  click('cg-continue'); // v1.5.0：C6 全屏 CG，点按继续进 T18 屏
   check('T18-01 T18 has exactly 1 AP', ctx('G.state.ap') === 1);
   check('T18-02 T18 offers three 1-AP closing acts, no year-end button', screenHtml().includes('最后一件想做的事') && screenHtml().includes('陪家人/伴侣吃顿饭') && screenHtml().includes('好好睡一觉') && screenHtml().includes('把这 18 年写下来') && !screenHtml().includes('结束这一年'));
   check('T18-03 no settlement button before the last act', !screenHtml().includes('去结算 · 35 岁'));
@@ -428,6 +431,7 @@ function endYearTo(next) {
   t9State();
   ctx('G.state.flags.estranged = true;');
   ctx('startYear(18)');
+  click('cg-continue'); // v1.5.0：C6 全屏 CG，点按继续进 T18 屏
   check('T18-06 estranged: the family closing act is still there, as 陪伴侣/朋友吃顿饭', screenHtml().includes('陪伴侣/朋友吃顿饭') && !screenHtml().includes('断亲后没有这条路'));
 }
 
@@ -453,6 +457,7 @@ function endYearTo(next) {
   check('LOOP-03 E card on T16: 成了 + 精确成功率 37%，掷出 1', screenHtml().includes('成了') && screenHtml().includes('精确成功率 37%，掷出 1'));
   click('t16-pick', 'fund');
   click('year-next', '17');
+  click('cg-continue'); // v1.5.0：C5 全屏 CG，点按继续进 T17 屏
   check('LOOP-04 T17 shows the F redemption card, no kindness (streak only 1)', screenHtml().includes('承诺兑现卡 · F') && !screenHtml().includes('意外的善意'));
   endYearTo(18);
   click('t18-pick', 'health');
