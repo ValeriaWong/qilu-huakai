@@ -66,9 +66,14 @@ function freshState(money) {
     G.state.attrs.money = ${money === undefined ? 5 : money};
     G.state.origin = { familyKey: 'model' };`);
 }
-// Draw years until ev-idea shows up (T2 pool: aid/health/idea).
+// Draw years until ev-idea shows up (T2 pool: aid/health/idea + new).
+// v1.5.1 (F1): the T2 pool grew from 3 to 7, so seed 1 no longer draws
+// ev-idea first try — and startYear(2) after the first entry goes to
+// resumeYear (same event). Rebuild the state per seed so each seed
+// really draws.
 function drawIdeaYear() {
   for (let seed = 1; seed <= 200; seed += 1) {
+    freshState(5);
     ctx(`G.rng = makeRng(${seed}); G.state.rngState = ${seed}; startYear(2);`);
     if (screenHtml().includes('你有个赚钱的点子')) return true;
   }

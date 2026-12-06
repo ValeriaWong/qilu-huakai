@@ -22,7 +22,11 @@
  */
 const SAVE_KEY = 'qilu-huakai-save-v1';
 const META_KEY = 'qilu-huakai-meta-v1';
-const VERSION = 1;
+const VERSION = 1; // 存档 schema 版本——只用于存档兼容判定，绝不随产品版本改。
+// v1.5.1 (F5)：页面显示的产品版本。唯一来源：页脚从这里渲染，不在
+// 别处硬编码版本号。改这里不会动存档 schema（VERSION 仍是 1），
+// seenEvents 作为版本 1 存档的可选新增字段迁移。
+const PRODUCT_VERSION = 'v1.5.1';
 
 function blankAttrs() {
   return { money: 0, health: 70, skill: 20, express: 20, network: 20, influence: 20, stress: 20, debt: 0, family: 0 };
@@ -48,7 +52,7 @@ function newRun(seed, opts) {
     commitments: {},    // id -> { text, signedAt, snapshot, dueTurn }
     omenLog: [],        // { turn, text } — every omen ever shown, for兑现回放
     lessons: [],        // 教训卡 (cross-run, information only)
-    flags: {},          // arbitrary booleans: e.g. acceptedFate, usedRewrite
+    flags: { seenEvents: [] }, // v1.5.1 (F1)：本局已完成事件去重。新局即带 []，与 migrateSave 对旧存档的默认值一致，存档往返不改形状。
     yearlyLog: [],      // settlement cards
     decisions: {},      // T9 slice decisions
     ventures: [],       // 赚钱点子的专属线（可经营项目）
@@ -112,6 +116,9 @@ const RENT_MIGRATION_NOTE = 'T4 迁移：住房状态由租房恢复为宿舍（
 //       默认值 8 万，见 severancePay），再标缺失。
 function migrateSave(s) {
   if (!s || !s.flags) return s;
+  // v1.5.1 (F1)：seenEvents 迁移。旧存档没有该字段时默认 []，不猜测
+  // 历史事件——升级后的旧局可能再次遇到过去的事件，接受这一点。
+  if (!Array.isArray(s.flags.seenEvents)) s.flags.seenEvents = [];
   if (s.sealed && s.sealed.H5 && !s.flags.sealedCareSubject && s.flags.careSubject) {
     s.flags.sealedCareSubject = s.flags.careSubject;
   }
@@ -1778,5 +1785,5 @@ function annualMoneyFinish(s, turn, persist, lines) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { SAVE_KEY, META_KEY, blankAttrs, newRun, saveGame, loadGame, clearSave, saveKeyForSlot, exportCode, importCode, loadMeta, saveMeta, pressureTier, settleYear, sealDie, omenTrueClaim, omenMisleadingClaim, omenClaimsFor, offerTier, layoffChance, gambleChance, gambleChanceFrom, tierLabel, h5Level, fResilience, careSubjectFor, sealedCareSubject, estrangementScope, migrateSave, severancePay, obsessionScore, counterfactualFlips, postFailureMitigation, classifyVenture, nonVentureReason, startVenture, ventureChance, ventureThemes, resolveVentureYear, rewardText, majorAdmissionLine, bestReachableMajor, resolveAdmission, retirementAgeFor, retirementYearFor, hashRoll, npcReply, npcIntentOf, interviewEnFeedback, sanctuaryReply, kindnessSource, npcTrustOf, DRILL_TOPICS, RENT_MIGRATION_NOTE, isEnrolledForMigration, isEnrolled, housingDisplay, loanAmountForYear, gameYearForTurn, familyGiftTurn, orphanLoanTurn, familyGiftDonor, familyGiftLineDelta, supportCashFor, isActionableYear, isAvailableLearningYear, ossTierFor, ossTierIncome, ossIncomeKindWord, ossQualifies, ossIncomeForYear, sealOssMaintenance, ossMaxTopUp, ventureIncomeKind, ossKindMatches, ossOverlapWarningFor, bindVentureToOss, bindOssToVenture, aiSubOf, aiSubBenefit, aiSubPrice, aiSubEraOpen, aiSubRenewalPreview, aiSubRenew, ossIssueYearStart, annualMoneySettle, annualMoneyResume, step2CardFor, annualMoneyDecide, annualMoneyFinish };
+  module.exports = { SAVE_KEY, META_KEY, VERSION, PRODUCT_VERSION, blankAttrs, newRun, saveGame, loadGame, clearSave, saveKeyForSlot, exportCode, importCode, loadMeta, saveMeta, pressureTier, settleYear, sealDie, omenTrueClaim, omenMisleadingClaim, omenClaimsFor, offerTier, layoffChance, gambleChance, gambleChanceFrom, tierLabel, h5Level, fResilience, careSubjectFor, sealedCareSubject, estrangementScope, migrateSave, severancePay, obsessionScore, counterfactualFlips, postFailureMitigation, classifyVenture, nonVentureReason, startVenture, ventureChance, ventureThemes, resolveVentureYear, rewardText, majorAdmissionLine, bestReachableMajor, resolveAdmission, retirementAgeFor, retirementYearFor, hashRoll, npcReply, npcIntentOf, interviewEnFeedback, sanctuaryReply, kindnessSource, npcTrustOf, DRILL_TOPICS, RENT_MIGRATION_NOTE, isEnrolledForMigration, isEnrolled, housingDisplay, loanAmountForYear, gameYearForTurn, familyGiftTurn, orphanLoanTurn, familyGiftDonor, familyGiftLineDelta, supportCashFor, isActionableYear, isAvailableLearningYear, ossTierFor, ossTierIncome, ossIncomeKindWord, ossQualifies, ossIncomeForYear, sealOssMaintenance, ossMaxTopUp, ventureIncomeKind, ossKindMatches, ossOverlapWarningFor, bindVentureToOss, bindOssToVenture, aiSubOf, aiSubBenefit, aiSubPrice, aiSubEraOpen, aiSubRenewalPreview, aiSubRenew, ossIssueYearStart, annualMoneySettle, annualMoneyResume, step2CardFor, annualMoneyDecide, annualMoneyFinish };
 }

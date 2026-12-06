@@ -209,8 +209,9 @@ function eState(o) {
   ctx('resumeYear(8)');
   check('V16-05 P0-1 resumeYear on a settled year shows the settlement card', screenHtml().includes('年度结算卡') && !screenHtml().includes('结束这一年'));
   // From the settlement card, the T8 -> T9 handoff still works.
+  // v1.5.1 (F3): slice entry shows the C2 gate titled 变局之夜.
   click('to-slice');
-  check('V16-06 P0-1 settlement card -> to-slice enters the T9 slice', screenHtml().includes('裁员之夜'));
+  check('V16-06 P0-1 settlement card -> to-slice enters the T9 slice', screenHtml().includes('变局之夜'));
 }
 {
   // Legacy v1.2 save (no settlement fields): resumeYear falls back to
@@ -227,7 +228,8 @@ function eState(o) {
   t9State({ attrs: { money: 40, health: 70, skill: 70, express: 50, network: 60, influence: 20, stress: 20, debt: 0, family: 0 } });
   ctx('G.state.sliceStep = 3;');
   ctx('enterSlice(false)');
-  check('V16-08 P0-1 refresh on the slice outro (sliceStep=3, no slicePhase): outro renders', screenHtml().includes('切片结束'));
+  // v1.5.1 (F3): laid-off outro h1 is now T9 · 26 岁 · 裁员之夜 (was 切片结束）.
+  check('V16-08 P0-1 refresh on the slice outro (sliceStep=3, no slicePhase): outro renders', screenHtml().includes('T9 · 26 岁 · 裁员之夜'));
   check('V16-09 P0-1 legacy outro refresh applies the severance exactly once (40 + 6 = 46)', ctx('G.state.attrs.money') === 46, 'money=' + ctx('G.state.attrs.money'));
   check('V16-10 P0-1 legacy outro refresh marks slicePhase completed + sliceResolved', ctx('G.state.flags.slicePhase') === 'completed' && ctx('G.state.flags.sliceResolved') === true);
 }
@@ -239,14 +241,14 @@ function eState(o) {
   const stress1 = ctx('G.state.attrs.stress');
   ctx('sliceEnd()');
   check('V16-11 P0-1 sliceEnd twice: money/stress unchanged on the second call', ctx('G.state.attrs.money') === money1 && ctx('G.state.attrs.stress') === stress1, 'money=' + ctx('G.state.attrs.money') + ' stress=' + ctx('G.state.attrs.stress'));
-  check('V16-12 P0-1 sliceEnd twice: still the outro, not a re-settlement', screenHtml().includes('切片结束'));
+  check('V16-12 P0-1 sliceEnd twice: still the outro, not a re-settlement', screenHtml().includes('T9 · 26 岁 · 裁员之夜'));
 }
 {
   // renderSliceDecision with sliceStep=3: outro, not a decs[3] crash.
   t9State();
   ctx('G.state.sliceStep = 3;');
   ctx('renderSliceDecision()');
-  check('V16-13 P0-1 renderSliceDecision with sliceStep=3 renders the outro', screenHtml().includes('切片结束'));
+  check('V16-13 P0-1 renderSliceDecision with sliceStep=3 renders the outro', screenHtml().includes('T9 · 26 岁 · 裁员之夜'));
 }
 {
   // Completed slice re-entry via enterSlice: outro again, money unchanged.
@@ -254,7 +256,7 @@ function eState(o) {
   ctx('sliceEnd()');
   const money1 = ctx('G.state.attrs.money');
   ctx('enterSlice(false)');
-  check('V16-14 P0-1 completed slice re-entry renders the outro, money unchanged', screenHtml().includes('切片结束') && ctx('G.state.attrs.money') === money1);
+  check('V16-14 P0-1 completed slice re-entry renders the outro, money unchanged', screenHtml().includes('T9 · 26 岁 · 裁员之夜') && ctx('G.state.attrs.money') === money1);
 }
 
 // ---------- P0-2: 断亲后照护 ----------
@@ -507,7 +509,7 @@ function ks(stance, network, mem) {
   const code = ctx('exportCode(G.state)');
   ctx(`G.state = importCode(${JSON.stringify(code)}).state; G.rng = makeRng(G.state.seed); G.rng.setState(G.state.rngState || G.state.seed);`);
   ctx('enterSlice(false)');
-  check('V16-73 兼容 v1.1 slice save round-trips to the outro, severance once (46)', screenHtml().includes('切片结束') && ctx('G.state.attrs.money') === 46, 'money=' + ctx('G.state.attrs.money'));
+  check('V16-73 兼容 v1.1 slice save round-trips to the outro, severance once (46)', screenHtml().includes('T9 · 26 岁 · 裁员之夜') && ctx('G.state.attrs.money') === 46, 'money=' + ctx('G.state.attrs.money'));
 }
 {
   // Refresh/restore integration: full slice flow with a refresh between
@@ -528,7 +530,7 @@ function ks(stance, network, mem) {
   click('slice-pick', 0);
   const beforeEnd = ctx('G.state.attrs.money');
   click('slice-next');
-  check('V16-75 集成 full slice flow with refresh: outro + severance exactly +6 once', screenHtml().includes('切片结束') && ctx('G.state.attrs.money') === beforeEnd + 6 && ctx('G.state.flags.slicePhase') === 'completed', 'money=' + ctx('G.state.attrs.money') + ' before=' + beforeEnd);
+  check('V16-75 集成 full slice flow with refresh: outro + severance exactly +6 once', screenHtml().includes('T9 · 26 岁 · 裁员之夜') && ctx('G.state.attrs.money') === beforeEnd + 6 && ctx('G.state.flags.slicePhase') === 'completed', 'money=' + ctx('G.state.attrs.money') + ' before=' + beforeEnd);
 }
 
 // ---------- 65% 征兆固定种子 600 条（与 tests/omen-seed-stats.js 同方法） ----------

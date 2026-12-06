@@ -356,7 +356,8 @@ function refreshAndReenter(turn) {
   ctx(`G.state.flags.employment = 'startup'; G.state.ventures = [{ id: 'v1', name: 'x', archetype: 'ai-tool', status: 'active', stage: 0, createdTurn: 5 }];`);
   ctx('enterSlice()');
   click('cg-continue'); // v1.5.0：C2 全屏 CG，点按继续进切片第 1 个决定
-  check('V15-34 P0-7 startup: no H2, crisis night (not 裁员之夜）', ctx('G.state.flags.h2') === null && screenHtml().includes('危机之夜') && !screenHtml().includes('裁员之夜'));
+  // v1.5.1 (F3): startup slice title is now 创业危机 (was 危机之夜）.
+  check('V15-34 P0-7 startup: no H2, crisis night (not 裁员之夜）', ctx('G.state.flags.h2') === null && screenHtml().includes('创业危机') && !screenHtml().includes('裁员之夜'));
   check('V15-35 P0-7 startup branch is 创业危机', ctx('t9Branch(G.state)') === 'startup');
 }
 {

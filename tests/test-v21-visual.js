@@ -242,7 +242,7 @@ check('V21-10 title screen: H1 hero + gender toggle chips + metro line + CG gall
   click('gender-pick', 'm');
   return after.includes('H1_f-home-morning') && pickedKept && screenHtml().includes('H1_m-home-morning');
 })(), screenHtml().slice(0, 200));
-check('V21-11 title footer reads v1.5', (() => { freshState(); ctx('screenTitle();'); return screenHtml().includes('v1.5 设计稿见仓库 README'); })());
+check('V21-11 title footer reads the product version (v1.5.1, F5: rendered from PRODUCT_VERSION)', (() => { freshState(); ctx('screenTitle();'); return screenHtml().includes('当前版本：v1.5.1'); })());
 
 // ---------- D. Fullscreen CG gates ----------
 check('V21-12 VISUAL_CG is exactly 6 entries (C1–C6), each with title + caption, only C2 has flash; the ≤1-per-turn mapping is covered behaviorally by V21-14–19 (one gate per turn: C1 T1, C2 T9, C3 T12, C4 T14, C5 T17, C6 T18)', (() => {

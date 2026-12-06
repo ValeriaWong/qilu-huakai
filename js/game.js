@@ -123,7 +123,7 @@ function visualSrc(key) {
 // 全屏 CG（恰好 6 张，每回合至多 1 张）：C1 T1、C2 T9、C3 T12、C4 T14、C5 T17、C6 T18。
 const VISUAL_CG = {
   C1: { key: 'C1', title: '第一张承诺卡', caption: '18 岁，高考志愿表，笔尖悬在纸面上。' },
-  C2: { key: 'C2', title: '裁员之夜', caption: 'HR 的通知放在桌上，一张纸，一盏灯，其余全暗。', flash: true },
+  C2: { key: 'C2', title: '变局之夜', caption: '深夜，一封来自 HR 的约谈通知停在屏幕上。明天要谈什么，你还不知道。楼下的灯还亮着，会议室的门关着。', flash: true },
   C3: { key: 'C3', title: '被看见', caption: '29 岁，有人看着你，说出那句你等了很久的话。' },
   C4: { key: 'C4', title: '押注前夜', caption: '31 岁，站在天台上，面对一城灯火，张开双臂。' },
   C5: { key: 'C5', title: '那封信', caption: '34 岁，一封写给自己的信，承诺兑现了。' },
@@ -181,10 +181,15 @@ function sliceAvatarHtml(d) {
   if (d.id === 'hr-talk') return avatarHtml('A5', 'HR');
   return '';
 }
-// 结算卡漫画：T2–T4 隐形（M5），T10 独处（M7），T17 被看见（M8）。
+// 结算卡漫画：T2–T4 隐形（M5），T6 孤立（M4），T10 独处（M7），
+// T12 被看见（M8），T17 被看见（M8）。v1.5.1 (F4)：补 T6 → M4、
+// T12 → M8（图形化遗留项；结算卡是独立一屏，无场景头图，符合
+// v4「每屏至多 1 张漫画卡」）。
 function settlementComicHtml(turn) {
   if (turn === 2 || turn === 3 || turn === 4) return comicHtml('M5');
+  if (turn === 6) return comicHtml('M4');
   if (turn === 10) return comicHtml('M7');
+  if (turn === 12) return comicHtml('M8');
   if (turn === 17) return comicHtml('M8');
   return '';
 }
@@ -230,7 +235,7 @@ function markCgSeen(cgId) {
   const seen = cgSeenList();
   if (seen.indexOf(cgId) < 0) { seen.push(cgId); visualLsSet(VISUAL_CG_SEEN_KEY, JSON.stringify(seen)); }
 }
-function cgGate(cgId, next) {
+function cgGate(cgId, next, captionOverride) {
   if (!G) return false;
   G.cgGated = G.cgGated || {};
   if (G.cgGated[cgId]) return false;
@@ -239,10 +244,13 @@ function cgGate(cgId, next) {
   G.cgGated[cgId] = true;
   G.__cgNext = next;
   markCgSeen(cgId);
+  // v1.5.1 (F3)：C2 配文按分支走（captionOverride），默认用表里的
+  // 中性配文（雇员分支）。图鉴里仍显示表里的默认配文。
+  const caption = captionOverride || meta.caption;
   setScreen(`
     ${meta.flash ? '<div class="cg-flash"></div>' : ''}
     <div class="fullscreen-cg"><img src="${visualSrc(meta.key)}" alt="${esc(meta.caption)}"><div class="cg-title">${esc(meta.title)}</div></div>
-    <div class="card"><p>${esc(meta.caption)}</p></div>
+    <div class="card"><p>${esc(caption)}</p></div>
     <div class="actions"><button class="primary" data-act="cg-continue">继续</button></div>`);
   return true;
 }
@@ -308,7 +316,7 @@ function screenTitle() {
     </div>
     <h2>功能说明</h2>
     <p class="muted">英文面试：已实现——文本英文面试（英文提问 + 英文作答 + 反馈）。<br>心灵驿站：已实现——文本陪伴疏导（只陪伴，不诊断，不开处方）。<br>语音面试：试运行——浏览器语音识别，不可用时自动转文字输入。<br>免费演练：已实现——家庭沟通 / 面试 / 拒绝不合理要求，自由输入对话，不改正式世界线。</p>
-    <p class="foot">本地存档，不开数据源，不用登录。点「请 AI 审核」才会把点子发给外部 AI；匿名统计可关。存档码可导出 / 导入。v1.5 设计稿见仓库 README。</p>
+    <p class="foot">本地存档，不开数据源，不用登录。点「请 AI 审核」才会把点子发给外部 AI；匿名统计可关。存档码可导出 / 导入。当前版本：${esc(PRODUCT_VERSION)}｜设计说明见仓库 README。</p>
     <div class="actions small">
       <button data-act="export">导出存档码</button>
       <button data-act="import">导入存档码</button>
@@ -480,6 +488,30 @@ function screenDice() {
   }, 1500);
 }
 
+// v1.5.1 (D1)：出身卡引导句按真实监护关系四档分流。双缺席按成长
+// 记录（出身卡 + 片段）取实际监护人，无记录时用「家里的长辈」。
+// 孤儿不用「这一次」——它暗示之前有人替你决定，与「你得亲自作
+// 决定」的前提冲突；也不用「没人帮你」否定整个成长故事。
+const ORIGIN_GUARDIAN_WORDS = ['奶奶', '爷爷', '外婆', '外公', '姑姑', '姑父', '舅舅', '舅妈', '伯伯', '伯母', '叔叔', '婶婶', '姨妈', '姨父'];
+function originGuardianName(s) {
+  const o = s && s.origin;
+  if (!o) return null;
+  const hay = [(o.card && o.card.parents) || '', (o.card && o.card.family) || ''].concat(o.fragments || []).join(' ');
+  for (const w of ORIGIN_GUARDIAN_WORDS) if (hay.indexOf(w) >= 0) return w;
+  return null;
+}
+function originIntroLine(s) {
+  const key = s && s.origin && s.origin.familyKey;
+  if (key === 'absentFather') return '即将面对的第一个岔路口：高考志愿三天截止，妈妈已备好省内师范名单。';
+  if (key === 'absentBoth') {
+    const g = originGuardianName(s);
+    if (g) return '即将面对的第一个岔路口：高考志愿三天截止，' + g + '把志愿表递给你。第一志愿，你得自己拿主意。';
+    return '即将面对的第一个岔路口：高考志愿三天截止，家里的长辈把志愿表递给你。第一志愿，你得自己拿主意。';
+  }
+  if (key === 'orphan') return '即将面对的第一个岔路口：高考志愿三天截止，第一志愿还没定，你得亲自作决定。';
+  return '即将面对的第一个岔路口：高考志愿三天截止，父亲已备好省内师范名单。';
+}
+
 function screenOrigin() {
   const s = G.state, o = s.origin;
   const econ = s.flags.familyEcon || o.econ;
@@ -497,7 +529,7 @@ function screenOrigin() {
       ${econ ? `<p><b>家庭经济：</b>${esc(econ.label)}，18 岁时家里可动用现金 ${econ.cash} 万。能真正拿出来兜你的：约 ${supportCash(econ, o.familyKey)} 万。</p>` : ''}
       <p><b>判词：</b>${esc(o.card.verdict)}</p>
     </div>
-    <p class="intro">即将面对的第一个岔路口：高考志愿三天截止，父亲已备好省内师范名单。</p>
+    <p class="intro">${esc(originIntroLine(s))}</p>
     <div class="actions"><button class="primary" data-act="to-fragments">看看那 18 年</button></div>`);
 }
 
@@ -1620,8 +1652,11 @@ function meetsRequires(req, s) {
   if (req.employment && s.flags.employment !== req.employment) return false;
   // v1.4.4 (C2)：宿舍类事件门禁同样用推导出的真实在读状态，
   // 不只看 housing === 'dorm'，更不用 turn 计数。
-  if (req.housing === 'dorm') return s.flags.housing === 'dorm' && isEnrolled(s);
-  if (req.housing && s.flags.housing !== req.housing) return false;
+  // v1.5.1 (F1)：宿舍门禁不再提前返回——它只是 AND 条件之一，后面
+  // 的 employment / hasVenture / public / family 条件同样要判定。
+  if (req.housing === 'dorm') {
+    if (!(s.flags.housing === 'dorm' && isEnrolled(s))) return false;
+  } else if (req.housing && s.flags.housing !== req.housing) return false;
   if (req.hasVenture && !(s.ventures || []).some((v) => v.status === 'active' || v.status === 'validating' || v.status === 'running')) return false;
   if (req.public && !isPublicJob(s)) return false; // v1.4.2：体制内事件
   if (req.family && !(s.origin && s.origin.familyKey !== 'orphan')) return false;
@@ -1651,6 +1686,23 @@ function ventureActionHtml(s) {
   if (!v) return '';
   const used = s.flags.advancedVenture === v.id;
   return `<button class="opt" data-act="venture-advance" ${s.ap < 1 || used ? 'disabled' : ''}><b>推进项目：${esc(v.name)}</b><span>1 AP。推进那一刻就封存结果，结算时只读档。${used ? '（今年已推进）' : ''}</span></button>`;
+}
+
+// v1.5.1 (F2)：H9 六种结果的隔离选择。正负判定与细分选择都走隔离
+// 确定性随机源（seed + turn + salt，经 hashRoll），不消耗主 G.rng。
+// pure：同一版本、同一种子、同回合，结果固定；刷新不重掷；已封存
+// 的承诺骰与后续随机序列不受 H9 细分选择影响。
+function h9OutcomeFor(seed, turn) {
+  const good = hashRoll(seed, turn, 'h9-sign') < 0.5;
+  const idx = Math.floor(hashRoll(seed, turn, 'h9-result') * 3);
+  const def = (good ? H9_OUTCOMES.good : H9_OUTCOMES.bad)[idx];
+  return { good, idx, def };
+}
+
+// v1.5.1 (F3)：保岗次级变体选择。隔离确定性随机源（seed + turn +
+// 'h9-keep'），不消耗主 G.rng，不碰 65% 校准。pure，刷新不重掷。
+function keptJobVariantFor(seed, turn) {
+  return KEPT_JOB_VARIANTS[Math.floor(hashRoll(seed, turn, 'h9-keep') * KEPT_JOB_VARIANTS.length)];
 }
 
 // v1.2 (P0-1): 进入与恢复分离。startYear 是分发器：首次进入该年走
@@ -1745,10 +1797,10 @@ function enterYear(turn) {
     if (s.flags.industryDownYears <= 0) s.flags.industryDown = false;
   }
   if (rng.chance(0.25)) s.yearlyLog.push({ turn, type: 'h7', text: '组织架构调整邮件：你的直线汇报对象换了。' });
-  if (rng.chance(0.10)) {
-    const good = rng.chance(0.5);
-    s.yearlyLog.push({ turn, type: 'h9', text: good ? '意外之喜：一位贵人在行业群里转发了你的文章。影响力 +4。' : '意外：通勤路上被追尾，修车花掉 1 万，压力 +5。' });
-    if (good) s.attrs.influence += 4; else { s.attrs.money -= 1; s.attrs.stress += 5; }
+  if (rng.chance(0.14)) {
+    const outcome = h9OutcomeFor(s.seed, turn);
+    for (const [k, v] of Object.entries(outcome.def.fx)) s.attrs[k] = (s.attrs[k] || 0) + v;
+    s.yearlyLog.push({ turn, type: 'h9', text: (outcome.good ? '意外之喜：' : '意外：') + outcome.def.text + rewardText(outcome.def.fx) + '。' });
   }
   s.rngState = rng.getState();
   // v1.2 (P0-3): T13 签署 H5（照护对象病情基础值 1–3，T16 兑现；体检可
@@ -1796,9 +1848,15 @@ function enterYear(turn) {
   // Events are gated by age AND state (v0.2): no weddings at 19, no
   // department contests or rent hikes while still a student, no care
   // events for orphans. Fall back to ungated events if nothing matches.
+  // v1.5.1 (F1)：本局去重。先取当前合法池（年龄 + requires），优先
+  // 抽未完成事件；合法池全部见过时才在合法池内回落重抽，绝不回落
+  // 到全部 31 条（否则可能抽出不符合年龄、住房或职业条件的事件）。
   const pool = YEAR_EVENTS.filter((e) => (!e.minTurn || turn >= e.minTurn) && (!e.maxTurn || turn <= e.maxTurn) && meetsRequires(e.requires, s));
   const fallback = YEAR_EVENTS.filter((e) => !e.requires && (!e.minTurn || turn >= e.minTurn) && (!e.maxTurn || turn <= e.maxTurn));
-  let ev = rng.pick(pool.length ? pool : fallback);
+  const legal = pool.length ? pool : fallback;
+  const seenEv = s.flags.seenEvents || [];
+  const unseenEv = legal.filter((e) => seenEv.indexOf(e.id) < 0);
+  let ev = rng.pick(unseenEv.length ? unseenEv : legal);
   // ev-mentor ships two copies (student / work); pick by life stage.
   if (ev.variants) ev = { ...ev, ...(turn <= 4 ? ev.variants.student : ev.variants.work) };
   s.currentEvent = ev;
@@ -1917,12 +1975,44 @@ function startYearRefresh() {
 
 function pickEvent(i) {
   const s = G.state;
-  const o = s.currentEvent.options[i];
+  const ev = s.currentEvent;
+  if (!ev || !ev.options) return;
+  // v1.5.1 (F1)：幂等——已完成事件不重复结算。重复点击（双击、刷新
+  // 后重进）只重渲染，不再写 seenEvents、不再发放 fx、不再记 omen。
+  if (isEventSeen(s, ev.id)) { startYearRefresh(); return; }
+  const o = ev.options[i];
+  if (!o) return;
   for (const [k, v] of Object.entries(o.fx)) s.attrs[k] = (s.attrs[k] || 0) + v;
-  s.flags.eventChoice = s.currentEvent.title + ' → ' + o.text;
+  s.flags.eventChoice = ev.title + ' → ' + o.text;
   if (o.omen) s.omenLog.push({ turn: s.turn, text: o.omen });
+  // v1.5.1 (F1)：效果 + seenEvents + 选择封存在同一次 autosave 里，
+  // 中断恢复时不出现「属性已改变、去重标记却没写入」。
+  markEventSeen(s, ev.id);
   autosave();
   startYearRefresh();
+}
+
+// v1.5.1 (F1)：本局已完成事件去重。seenEvents 记的是已完成事件
+// （不是只看过）。旧存档没有该字段时 migrateSave 默认 []，不猜历史。
+function isEventSeen(s, evId) {
+  return Array.isArray(s.flags.seenEvents) && s.flags.seenEvents.indexOf(evId) >= 0;
+}
+function markEventSeen(s, evId) {
+  if (!Array.isArray(s.flags.seenEvents)) s.flags.seenEvents = [];
+  if (s.flags.seenEvents.indexOf(evId) < 0) s.flags.seenEvents.push(evId);
+}
+
+// v1.5.1 (F1 / B8)：ev-idea 只在提交时记入 seenEvents。idea-start
+// （进确认页）与 idea-back（返回修改）不算完成。重复提交（双击、
+// 刷新后重进）不重复创建项目、不重复发放初始资源。
+// 延期点子到期后重新打开（pendingIdea.deferredNoteIdx）再确认，是
+// 履行那条已记下的延期笔记，不是重复完成 ev-idea，允许通过。
+// 记笔记类完成（idea-note、idea-era defer）没有这个例外：笔记已记
+// 下，再记就是重复。
+function ideaVentureBlocked(s) {
+  if (!isEventSeen(s, 'ev-idea')) return false;
+  const p = G.pendingIdea;
+  return !(p && p.deferredNoteIdx !== undefined && p.deferredNoteIdx !== null);
 }
 
 function endYear() {
@@ -2015,7 +2105,7 @@ function renderSettlementCard(s) {
       ${c.reportLine ? `<div><b>纪律风险</b><p>${esc(c.reportLine)}</p></div>` : ''}
     </div>
     ${settlementComicHtml(c.turn)}
-    ${next === 9 ? `<div class="actions"><button class="primary" data-act="to-slice">进入 T9 · 26 岁${isPublicJob(s) ? '危机' : '裁员'}之夜</button></div>`
+    ${next === 9 ? `<div class="actions"><button class="primary" data-act="to-slice">进入 T9 · 26 岁变局之夜</button></div>`
       : `<div class="actions"><button class="primary" data-act="year-next" data-id="${next}">进入 T${next} · ${17 + next} 岁</button></div>`}`);
 }
 
@@ -3865,6 +3955,22 @@ function sliceBranch(s) {
   if (isPublicJob(s)) return 'public';
   return 'employed';
 }
+// v1.5.1 (F3)：揭晓前切片标题按分支中性分流。揭晓前不得出现「裁员」
+// 二字（雇员分支也不行——H2 揭晓前玩家尚不知道结果）。
+function sliceTitleFor(branch) {
+  if (branch === 'employed') return '岗位危机';
+  if (branch === 'public') return '组织变局';
+  if (branch === 'startup') return '创业危机';
+  if (branch === 'grad') return '求学岔路';
+  if (branch === 'freelance') return '合作危机';
+  return '危机之夜';
+}
+// v1.5.1 (F3)：C2 配文按分支中性化。雇员分支：HR 约谈通知 + 楼下
+// 灯光观察，不预告解除；非雇员分支：不写 HR，用分支中性 copy。
+function c2CaptionFor(branch) {
+  if (branch === 'employed') return '深夜，一封来自 HR 的约谈通知停在屏幕上。明天要谈什么，你还不知道。楼下的灯还亮着，会议室的门关着。';
+  return '深夜，收到一条消息。明天要谈什么，你还不知道。';
+}
 function sliceDecisions(s) {
   const b = sliceBranch(s);
   if (b === 'public') {
@@ -3973,7 +4079,8 @@ function enterSlice(direct) {
   }
   autosave('进入 T9 切片');
   // v1.5.0：C2 全屏 CG（T9 唯一全屏图，点按继续；只在第 1 个决定前弹一次）。
-  if (s.sliceStep === 0 && cgGate('C2', () => renderSliceDecision())) return;
+  // v1.5.1 (F3)：配文按分支中性化（c2CaptionFor），标题统一「变局之夜」。
+  if (s.sliceStep === 0 && cgGate('C2', () => renderSliceDecision(), c2CaptionFor(sliceBranch(s)))) return;
   renderSliceDecision();
 }
 
@@ -4049,7 +4156,7 @@ function renderSliceDecision() {
   const branch = sliceBranch(s);
   const intro = branch === 'employed' ? T9_SLICE.intro : (T9_SLICE.branchIntros[branch] || T9_SLICE.intro);
   setScreen(`
-    <h1>T9 · 26 岁 · ${branch === 'employed' ? '裁员之夜' : '危机之夜'}</h1>
+    <h1>T9 · 26 岁 · ${esc(sliceTitleFor(branch))}</h1>
     ${s.sliceStep === 0 ? sceneHeaderHtml('K3') : ''}
     ${familySupportLineHtml(s)}
     ${housingLineHtml(s)}
@@ -4135,8 +4242,12 @@ function renderSliceOutro(s) {
   const crisisCard = crisis ? `<div class="card"><h2>这一夜的背景</h2><p>${crisis.crisisYear} 年${esc(crisis.label)}${crisis.fictional ? '（架空推演）' : ''}。这一夜之后，你走的是「${esc(T9_BRANCH_LABEL[branch] || branch)}」这条线。</p></div>` : '';
   const omens = s.omenLog.filter((o) => o.turn === 9).map((o) => o.text).join(' ');
   const outro = sliceBranch(s) === 'employed' ? T9_SLICE.outro : '三件事都决定了。承诺 C（危机应对）已经封存，兑现从 T10 开始。至于这一夜的危机——三个决定只定应对，不定结果。';
+  // v1.5.1 (F3)：揭晓后标题按 H2 结果分流。被裁 →「裁员之夜」；
+  // 保岗 →「风暴之后」。非雇员分支没有 H2，保持原标题。
+  const h2r = s.flags.h2;
+  const outroTitle = h2r ? (h2r.laidOff ? 'T9 · 26 岁 · 裁员之夜' : 'T9 · 26 岁 · 风暴之后') : '切片结束 · 26 岁这一夜';
   setScreen(`
-    <h1>切片结束 · 26 岁这一夜</h1>
+    <h1>${esc(outroTitle)}</h1>
     <p class="intro">${esc(outro)}</p>
     ${h2Card}
     ${crisisCard}
@@ -4167,7 +4278,11 @@ function sliceOutcomeCard(s) {
     if (triedTransfer) {
       return `<div class="card"><h2>裁员判定：岗位保住了</h2><p>进切片时封存的骰子：掷出 ${h2.roll} > ${h2.chance}（H2 裁员概率）。你不在这一批名单里。转岗谈成了——转到了新项目组，压力 −5。</p></div>`;
     }
-    return `<div class="card"><h2>裁员判定：岗位保住了</h2><p>进切片时封存的骰子：掷出 ${h2.roll} > ${h2.chance}（H2 裁员概率）。你不在这一批名单里，但项目被砍了，压力 +5。</p></div>`;
+    // v1.5.1 (F3 / B3)：保岗次级变体（隔离随机源选 1 种，只改叙事，
+    // 不承诺具体机制，不写「降薪」）。原「项目被砍了」与「项目整体
+    // 转手」变体冲突，改为通用表述；压力 +5 的机制不变。
+    const keepVariant = keptJobVariantFor(s.seed, 9);
+    return `<div class="card"><h2>裁员判定：岗位保住了</h2><p>进切片时封存的骰子：掷出 ${h2.roll} > ${h2.chance}（H2 裁员概率）。你不在这一批名单里。${keepVariant}这一夜下来，压力 +5。</p></div>`;
   }
   // v1.2 (P0-7): 非雇员没有 H2——这一夜没有裁员骰，不领补偿，
   // 走的是危机分支；三个决定只定应对，不定结果。
@@ -4508,6 +4623,8 @@ document.addEventListener('click', (e) => {
       if (!p || !p.eraAdapt || !p.eraAdapt.needed) break;
       if (p.nonVenture && !(p.aiVerdict && p.aiVerdict.reasonable)) { alert('系统判断这不是一条创业线：先改想法，或者请 AI 审核。'); break; }
       if (id === 'adapt' && p.aiVerdict && !p.aiVerdict.reasonable) { alert('AI 觉得这条线不太成立：先改想法，或者先做免费验证。'); break; }
+      // v1.5.1 (F1 / B8)：ev-idea 已完成时重复提交不重复创建项目。
+      if ((id === 'adapt' || id === 'variant') && ideaVentureBlocked(G.state)) { G.pendingIdea = null; startYearRefresh(); break; }
       const selE = $('#idea-arch');
       const selValE = selE && selE.value;
       const archE = VENTURE_ARCHETYPES.find((x) => x.id === (selValE || p.archId)) || VENTURE_ARCHETYPES[0];
@@ -4515,9 +4632,13 @@ document.addEventListener('click', (e) => {
       const vE = p.aiVerdict;
       const eraNote = `${p.eraAdapt.requested.join('、')} 在 ${p.eraYear} 年还不存在，已换成当时能用的技术：${p.eraAdapt.available.join('、')}`;
       if (id === 'defer') {
+        // v1.5.1 (F1 / B8)：延期笔记已记下时不再重复记。
+        if (isEventSeen(G.state, 'ev-idea')) { G.pendingIdea = null; startYearRefresh(); break; }
         G.state.ideaNotes = G.state.ideaNotes || [];
         G.state.ideaNotes.push({ turn: G.state.turn, text: textE.slice(0, 200), deferred: true, deferredUntil: p.eraAdapt.deferUntil || null, originalIdea: textE.slice(0, 200) });
         G.state.flags.eventChoice = '赚钱点子 → 先记下来了，等技术出现再开';
+        // v1.5.1 (F1 / B8)：延期笔记记录与 seenEvents 写入在同一次保存里。
+        markEventSeen(G.state, 'ev-idea');
         autosave('点子已记下（延期）');
         setScreen(`
           <h1>先记下来了</h1>
@@ -4537,6 +4658,8 @@ document.addEventListener('click', (e) => {
       if (id === 'adapt') {
         G.state.flags.eventChoice = '赚钱点子 → 年代适配后开始了「' + vvE.name + '」';
         G.state.omenLog.push({ turn: G.state.turn, text: '你写下第一行计划的那天晚上，停电了。' });
+        // v1.5.1 (F1 / B8)：项目创建与 seenEvents 写入在同一次保存里。
+        markEventSeen(G.state, 'ev-idea');
         autosave('专属线已生成（年代适配）');
         setScreen(`
           <h1>专属线已生成</h1>
@@ -4551,6 +4674,8 @@ document.addEventListener('click', (e) => {
           <div class="actions"><button class="primary" data-act="year-refresh">回到今年</button></div>`);
       } else {
         G.state.flags.eventChoice = '赚钱点子 → 年代适配后开始验证「' + vvE.name + '」';
+        // v1.5.1 (F1 / B8)：项目创建与 seenEvents 写入在同一次保存里。
+        markEventSeen(G.state, 'ev-idea');
         autosave('验证已开始（年代适配）');
         setScreen(`
           <h1>验证开始了</h1>
@@ -4570,6 +4695,8 @@ document.addEventListener('click', (e) => {
       // confirm button, but a stale click must never start such a line.
       const p0 = G.pendingIdea;
       if (p0 && p0.nonVenture && !(p0.aiVerdict && p0.aiVerdict.reasonable)) { alert('系统判断这不是一条创业线：先改想法，或者请 AI 审核。'); break; }
+      // v1.5.1 (F1 / B8)：ev-idea 已完成时重复提交不重复创建项目。
+      if (ideaVentureBlocked(G.state)) { G.pendingIdea = null; startYearRefresh(); break; }
       const sel = $('#idea-arch');
       // v0.7.1: an empty select value must fall back to the pending idea's
       // archetype, not to archetypes[0] — the old `sel ? sel.value : ...`
@@ -4598,6 +4725,8 @@ document.addEventListener('click', (e) => {
       Analytics.track('venture_start', { archetype: arch.id });
       G.state.flags.eventChoice = '赚钱点子 → 开始了「' + vv.name + '」';
       G.state.omenLog.push({ turn: G.state.turn, text: '你写下第一行计划的那天晚上，停电了。' });
+      // v1.5.1 (F1 / B8)：项目创建与 seenEvents 写入在同一次保存里。
+      markEventSeen(G.state, 'ev-idea');
       autosave('专属线已生成');
       setScreen(`
         <h1>专属线已生成</h1>
@@ -4618,6 +4747,8 @@ document.addEventListener('click', (e) => {
       // makes no sense either (there is nothing to validate for free).
       const p0v = G.pendingIdea;
       if (p0v && p0v.nonVenture && !(p0v.aiVerdict && p0v.aiVerdict.reasonable)) { alert('系统判断这不是一条创业线：先改想法，或者请 AI 审核。'); break; }
+      // v1.5.1 (F1 / B8)：ev-idea 已完成时重复提交不重复创建项目。
+      if (ideaVentureBlocked(G.state)) { G.pendingIdea = null; startYearRefresh(); break; }
       const sel = $('#idea-arch');
       const selVal = sel && sel.value;
       const arch = VENTURE_ARCHETYPES.find((x) => x.id === (selVal || (G.pendingIdea && G.pendingIdea.archId))) || VENTURE_ARCHETYPES[0];
@@ -4640,6 +4771,8 @@ document.addEventListener('click', (e) => {
       const vv = r.venture;
       Analytics.track('venture_start', { archetype: arch.id });
       G.state.flags.eventChoice = '赚钱点子 → 开始验证「' + vv.name + '」';
+      // v1.5.1 (F1 / B8)：项目创建与 seenEvents 写入在同一次保存里。
+      markEventSeen(G.state, 'ev-idea');
       autosave('验证已开始');
       setScreen(`
         <h1>验证开始了</h1>
@@ -4656,12 +4789,16 @@ document.addEventListener('click', (e) => {
     }
     case 'idea-back': G.pendingIdea = null; startYearRefresh(); break;
     case 'idea-note': {
+      // v1.5.1 (F1 / B8)：ev-idea 已完成时不再重复记笔记。
+      if (isEventSeen(G.state, 'ev-idea')) { G.pendingIdea = null; startYearRefresh(); break; }
       const text = ((G.pendingIdea && G.pendingIdea.text) || ($('#idea-text') ? $('#idea-text').value : '') || '').trim();
       if (text.length < 2) { alert('先写一句你的点子。'); break; }
       G.state.ideaNotes = G.state.ideaNotes || [];
       G.state.ideaNotes.push({ turn: G.state.turn, text: text.slice(0, 200) });
       G.state.flags.eventChoice = '赚钱点子 → 先记下来了';
       G.pendingIdea = null;
+      // v1.5.1 (F1 / B8)：笔记记录与 seenEvents 写入在同一次保存里。
+      markEventSeen(G.state, 'ev-idea');
       autosave('点子已记下');
       startYearRefresh();
       break;

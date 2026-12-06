@@ -177,8 +177,11 @@ const ACTIONS = [
 // 10000 小时后必过；天赋是时间乘数。实现口径（对 Allen 原话的
 // 解读，如他纠正再改）：有效小时 = 投入小时 × 天赋乘数；每种证书
 // 有难度（以所需有效小时计）；有效小时 ≥ 难度即通过。天赋乘数 =
-// 专业系数 k（开局封存，0.65–1.3；study 行动已用同一乘数，见
+// 专业系数 k（开局封存，0.80–1.30；study 行动已用同一乘数，见
 // applyAction），不另建天赋 stat。1 AP 考证学习 = 500 投入小时。
+// v1.5.1 (D4)：当前版本以专业学习效率系数 k，统一表示学习匹配程度
+// 及既有教育资源差异，暂不设置独立天赋属性。k 示例（AI 订阅加成
+// 5 × k × 1.2）：k=0.80 → 4.8，k=1.10 → 6.6，k=1.30 → 7.8。
 // v1.4.3（§9 校准，报告真实值）：旧难度整体高估 2–8 倍，按报告
 // §2.5 的区间上限取：四级 250（0.5 AP）、六级 500、教资 750、
 // 软考 1000、法考 1500（客观 1000 + 主观 500）、执业医师 1500
@@ -296,6 +299,116 @@ const YEAR_EVENTS = [
     { text: '去', fx: { influence: 5, skill: 2, stress: 8 }, omen: '借调的第一个月，你天天加班到九点。' },
     { text: '不去', fx: { stress: -2 }, omen: '名额给了隔壁科的小王。' },
   ]},
+  // v1.5.1 (F1)：新增 16 条年度事件（池子 15 → 31 条）。全部带普通
+  // omen（当前事实/观察线索，不预测未来，不参与 65% 封存校准）。
+  // 375px 限长（B11）：body ≤60 字、选项 ≤15 字、omen ≤25 字。
+  { id: 'ev-club', minTurn: 2, maxTurn: 4, requires: { student: true }, title: '社团招新，学长学姐在摆摊', body: '开学社团招新，辩论队、话剧社和志愿者协会都在摆摊。加入要每周花一个晚上，但能认识不同专业的人。', options: [
+    { text: '加入辩论队', fx: { network: 3, express: 1, stress: 2 }, omen: '你第一次上台辩论，话筒有点抖。' },
+    { text: '加入志愿者协会', fx: { network: 2, express: 1, stress: 1 }, omen: '你第一次去社区服务，回来时天已经黑了。' },
+    { text: '都不加，先看看', fx: { stress: -1 }, omen: '招新的摊子撤了，你路过那片空地。' },
+  ]},
+  { id: 'ev-parttime', minTurn: 2, maxTurn: 4, requires: { student: true }, title: '有人介绍一份家教', body: '一位学长问你要不要接一份家教，每周两次，时薪比校内兼职高。但要固定占用两个晚上，期末那阵可能撞上复习。', options: [
+    { text: '接下来，做完这一阶段家教', fx: { money: 1, stress: 3, skill: 1 }, omen: '你第一次去学生家里，备课备到了半夜。' },
+    { text: '先问清时间和要求', fx: { express: 1, stress: 1 }, omen: '你问了一句“每周固定吗”，对方说“看你时间”。' },
+    { text: '不接，专心上课', fx: { stress: -1 }, omen: '那个家教名额给了别人，你在图书馆多坐了一晚。' },
+  ]},
+  { id: 'ev-dorm', minTurn: 2, maxTurn: 4, requires: { housing: 'dorm', student: true }, title: '室友的作息跟你撞上了', body: '宿舍里有人习惯半夜打游戏、开着语音，你第二天有早课。已经忍了几天了。', options: [
+    { text: '好好谈一次，定个熄灯时间', fx: { express: 2, network: 1, stress: 1 }, omen: '你们在熄灯前把话说开了，宿舍安静了下来。' },
+    { text: '买副耳塞，忍着', fx: { stress: 3, health: -1 }, omen: '你戴上耳塞的那晚，还是听见了键盘声。' },
+  ]},
+  { id: 'ev-exam', minTurn: 2, maxTurn: 4, requires: { student: true }, title: '考试周，图书馆没座位了', body: '临近期末，图书馆一早就满了。你手里还有两门课没复习完，时间不太够。', options: [
+    { text: '通宵冲两天', fx: { skill: 2, stress: 5, health: -1 }, omen: '你通宵的那晚，宿舍楼道里的灯一直亮着。' },
+    { text: '按计划复习，不熬夜', fx: { skill: 1, stress: 1 }, omen: '你按计划合上书，剩下的留到明早。' },
+    { text: '先睡好，起来再学', fx: { health: 1, stress: -2 }, omen: '你睡了个整觉，早上六点自然醒了。' },
+  ]},
+  { id: 'ev-review', minTurn: 7, maxTurn: 8, requires: { employment: 'employed' }, title: '年度述职，主管让你写自评', body: '到了写年度自评的时候。主管暗示今年组里有一个晋升名额，但自评写得好不好、写多少，都是你自己定。', options: [
+    { text: '认真写，把成绩列清楚', fx: { influence: 2, stress: 3 }, omen: '你交自评的那天，主管多看了你一眼。' },
+    { text: '随便写两句交差', fx: { stress: -1, influence: -1 }, omen: '你把自评发出去，只写了三行。' },
+  ]},
+  { id: 'ev-side', minTurn: 7, maxTurn: 8, requires: { employment: 'freelance' }, title: '一个客户拖了两个月没结款', body: '你给一个客户做了两个月的活，尾款一直没结。对方说“流程在走”，但你这个月的生活费已经有点紧了。', options: [
+    { text: '正式催一次，写清账期', fx: { express: 2, money: 1, stress: 2 }, omen: '你发出催款消息的第二天，尾款到账了。' },
+    { text: '再等等，不想撕破脸', fx: { stress: 1 }, omen: '你又等了一周，账上还是没有那笔钱。' },
+    { text: '降一点价，换立刻结款', fx: { money: 0.5, stress: -2 }, omen: '钱到账了，比全额少一半，但不用再等了。' },
+  ]},
+  { id: 'ev-thesis', minTurn: 7, maxTurn: 8, requires: { employment: 'grad' }, title: '开题报告要交了', body: '导师让你这周交开题报告初稿。你手里的数据还差一点，写出来的东西自己也不太满意。', options: [
+    { text: '熬夜赶一版出来', fx: { skill: 2, stress: 5, health: -1 }, omen: '你交初稿的那天早上，导师的办公室门还关着。' },
+    { text: '先交框架，边写边改', fx: { skill: 1, stress: 2 }, omen: '导师在你的框架上圈了三个问题。' },
+    { text: '申请晚一周交', fx: { stress: -2 }, omen: '导师回了句“好，下周三之前”。' },
+  ]},
+  { id: 'ev-rentroom', minTurn: 10, maxTurn: 14, requires: { housing: 'rent', employment: 'employed' }, title: '合租室友突然要搬走', body: '合租的室友找到对象要搬走，下个月房租得你一个人扛，或者重新找人合租。', options: [
+    { text: '一个人扛下整租', fx: { money: -1, stress: 1 }, omen: '你付完整租的那个月，存款少了一大截。' },
+    { text: '赶紧找新室友', fx: { money: -0.5, network: 1, stress: 3 }, omen: '你发了招租帖子，手机响了一整天。' },
+  ]},
+  { id: 'ev-skill', minTurn: 10, maxTurn: 14, requires: { employment: 'employed' }, title: '组里开始用一个新工具', body: '公司引入了一个新工具，年轻同事上手很快。你要不要花自己的时间学，还是等公司安排培训。', options: [
+    { text: '下班自己学', fx: { skill: 3, stress: 3 }, omen: '你下班后打开教程，看到半夜一点。' },
+    { text: '等公司培训', fx: { skill: 1, stress: 1 }, omen: '培训排到了下个月，你先把手册翻了一遍。' },
+    { text: '先不学，看看再说', fx: { stress: -2 }, omen: '你看着同事们用新工具，没说话。' },
+  ]},
+  { id: 'ev-parent', minTurn: 10, maxTurn: 14, requires: { family: true }, title: '家里第一次认真问你的人生规划', body: '家里打来电话，第一次很认真地问你：打算什么时候结婚、要不要回老家、买房的事怎么想。你一时不知道怎么答。', options: [
+    { text: '认真聊一次，把想法说清楚', fx: { family: 1, express: 1, stress: 2 }, omen: '你们把想法都说清楚了，挂掉时你松了口气。' },
+    { text: '含糊过去，说“以后再说”', fx: { stress: -1, family: -1 }, omen: '你挂了电话，家里那头也没再追问。' },
+  ]},
+  { id: 'ev-mortgage', minTurn: 13, maxTurn: 17, requires: { housing: 'mortgage' }, title: '这个月多了一笔住房开销', body: '这个月除了月供，还有一笔额外的住房开销要付：可能是维修，也可能是物业费。手头不算宽裕，你得想办法把这个月对付过去。', options: [
+    { text: '用存款承担这次额外支出', fx: { money: -1, stress: 3 }, omen: '你付了那笔钱，存款少了一大截。' },
+    { text: '压缩开支，减少实际现金缺口', fx: { money: -0.5, stress: 2 }, omen: '你把这个月的外卖和打车全砍了，账算平了。' },
+    { text: '接外快覆盖这次额外支出', fx: { money: 0, stress: 4 }, omen: '你接了个周末的活，干完天已经黑了。' },
+  ]},
+  { id: 'ev-burnout', minTurn: 13, maxTurn: 15, title: '你发现自己有点撑不住了', body: '最近生活和工作中的事情堆在一起，你开始觉得疲惫。', options: [
+    { text: '请几天假，彻底歇一下', fx: { health: 1, stress: -2, money: -0.2 }, omen: '你请假的那几天，手机一整天没响。' },
+    { text: '硬扛，咬咬牙就过去了', fx: { stress: 4, health: -1 }, omen: '你硬扛的那个月，体检单上的数字又变了。' },
+    { text: '换个节奏，少接一点', fx: { stress: -2, influence: -1 }, omen: '你推掉了一个加班的活，同事多看了你一眼。' },
+  ]},
+  { id: 'ev-venture2', minTurn: 10, maxTurn: 17, requires: { hasVenture: true }, title: '你的项目到了要不要追加投入的节点', body: '手里的项目跑了一阵，到了一个节点：追加一笔钱和时间，可能做得更大；也可能就停在这里。', options: [
+    { text: '追加投入，赌一把', fx: { money: -1, influence: 2, stress: 3 }, omen: '你追加投入的那天，把账本重新算了一遍。' },
+    { text: '维持现状，稳着来', fx: { stress: -1 }, omen: '你决定先不追加，看看这个月的流水。' },
+    { text: '缩小项目范围，减少后续投入', fx: { money: 0, stress: -2, influence: -1 }, omen: '你砍掉了一部分计划，项目变小了，但你轻松了一点。' },
+  ]},
+  { id: 'ev-inspection', minTurn: 8, maxTurn: 17, requires: { public: true }, title: '上级要来检查了', body: '上面通知要来检查，你负责的那一块要准备材料。同事们都在加班整理，你手里的活也不少。', options: [
+    { text: '认真准备，一项一项对', fx: { influence: 2, stress: 4 }, omen: '检查那天，材料整整齐齐摆在桌上。' },
+    { text: '按平时来，不额外加班', fx: { influence: -1, stress: 1 }, omen: '检查组路过你的工位，只看了一眼。' },
+    { text: '找同事搭把手，分着干', fx: { network: 1, stress: 2 }, omen: '你们分了工，晚上九点才各自回家。' },
+  ]},
+  { id: 'ev-legacy', minTurn: 17, maxTurn: 17, title: '快 35 岁了，你翻到一张老照片', body: '收拾东西时，你翻到一张很多年前的照片：那时候的你刚上大学，什么都还没发生。35 岁就在眼前了。', options: [
+    { text: '联系一位仍有往来的旧友', fx: { network: 2, stress: -2 }, omen: '你给一位旧友发了消息，对方很快回了过来。' },
+    { text: '把想说的话写下来', fx: { express: 2, stress: -1 }, omen: '你写了半页纸，写到一半停住了。' },
+    { text: '收起来，继续往前走', fx: { express: 1, stress: -2 }, omen: '你把照片放回抽屉，合上了盖子。' },
+  ]},
+  { id: 'ev-rest', minTurn: 15, maxTurn: 17, title: '你决定给自己放一个真正的周末', body: '连着忙了很久，这个周末你决定什么都不安排。手机静音，时间全归自己。', options: [
+    { text: '睡个整觉，补回来', fx: { health: 1, stress: -2 }, omen: '你一觉睡到中午，醒来时房间里很安静。' },
+    { text: '去公园走走，晒晒太阳', fx: { stress: -2, express: 1 }, omen: '你在公园的长椅上坐了一下午，什么都没想。' },
+    { text: '约个朋友吃顿饭', fx: { network: 1, stress: -2 }, omen: '你们聊到很晚，结账时谁也没抢单。' },
+  ]},
+];
+
+// v1.5.1 (F2)：H9 六种结果。触发 14% 走主 G.rng；正负判定与细分
+// 选择走隔离确定性随机源（seed + turn + 'h9-sign' / 'h9-result'，
+// 见 game.js h9OutcomeFor），不消耗主 G.rng。数值边界：影响力正向
+// ≤ +4；现金单次绝对变化 ≤ 1 万；压力单次绝对变化 ≤ 5；不新增健康、
+// Debt 直接影响；不改写重大承诺、H2。类别：职业机会 / 个人生活 /
+// 社会关系各 2 种，正负各 3 种。正负各占 50%，同极性内等概率。
+const H9_OUTCOMES = {
+  good: [
+    { text: '一位贵人在行业群里转发了你的文章。', fx: { influence: 4 }, kind: '职业机会' },
+    { text: '你把一批旧物挂上二手平台，很快卖了个好价钱。', fx: { money: 0.5, stress: -1 }, kind: '个人生活' },
+    { text: '一位前辈主动联系你，说想交流一下你的近况和想法。', fx: { network: 2, influence: 1 }, kind: '社会关系' },
+  ],
+  bad: [
+    { text: '年终评估结果出来，你的档位比预期低了一级。', fx: { money: -1, stress: 5 }, kind: '职业机会' },
+    { text: '手机屏幕摔碎了，修了一笔。', fx: { money: -0.5, stress: 3 }, kind: '个人生活' },
+    { text: '和一位朋友闹了点别扭，好几天没说话。', fx: { network: -1, stress: 3 }, kind: '社会关系' },
+  ],
+};
+
+// v1.5.1 (F3 / B3)：保岗次级变体。只改叙事，不承诺具体机制，不写
+// 「降薪」。揭晓时由隔离确定性随机源（seed + turn + 'h9-keep'，
+// 见 game.js keptJobVariantFor）选 1 种，不消耗主 G.rng，不碰 65%
+// 校准，不需要新 CG。仅用于未争取转岗的保岗情形；争取转岗成功
+// 的已有专属文案（转到了新项目组）。
+const KEPT_JOB_VARIANTS = [
+  '你留在了原来的岗位上，工作内容没变。',
+  '之前听说岗位要动，最后没动成，你还是坐在原来的位置上。',
+  '你留在了原组，只是换了汇报对象。',
+  '你跟的项目整体转手了，你跟着项目一起过去，活儿还是那些活儿。',
 ];
 
 // 赚钱点子的专属线：自由输入 → 关键词分类 → 一条可经营的项目线。
@@ -787,5 +900,5 @@ const AI_SUB_MIN_YEAR = 2023;
 const SPECIAL_TURNS = [5, 6, 9, 12, 14, 16, 18];
 
 if (typeof module !== 'undefined') {
-  module.exports = { DIFFICULTIES, OBSESSIONS, FAMILIES, TAG_KEYWORDS, ACTIONS, CERTS, CERT_HOURS_PER_AP, YEAR_EVENTS, T1_MAJORS, GAOKAO_REGIONS, GAOKAO_DEFAULT_REGION, MAJOR_LINE_OFFSETS, MAJOR_LINE_DEFAULT_OFFSET, T5_JOBS, ABROAD_COST, MAJOR_CATS, MAJOR_CAT_NAMES, CIVIL_EXAM, T9_SLICE, VENTURE_ARCHETYPES, THEME_KEYWORDS, NPCS, SECTORS, SECTOR_DISPLAY, EN_INTERVIEW_QUESTIONS, RETIREMENT_CATEGORIES, RETIREMENT_ACTIVITIES, HIDDEN_PLOTS, STUDENT_LOAN_TABLE, OSS_TIER_INCOME, AI_SUB_PRICE, AI_SUB_MIN_YEAR, SPECIAL_TURNS };
+  module.exports = { DIFFICULTIES, OBSESSIONS, FAMILIES, TAG_KEYWORDS, ACTIONS, CERTS, CERT_HOURS_PER_AP, YEAR_EVENTS, H9_OUTCOMES, KEPT_JOB_VARIANTS, T1_MAJORS, GAOKAO_REGIONS, GAOKAO_DEFAULT_REGION, MAJOR_LINE_OFFSETS, MAJOR_LINE_DEFAULT_OFFSET, T5_JOBS, ABROAD_COST, MAJOR_CATS, MAJOR_CAT_NAMES, CIVIL_EXAM, T9_SLICE, VENTURE_ARCHETYPES, THEME_KEYWORDS, NPCS, SECTORS, SECTOR_DISPLAY, EN_INTERVIEW_QUESTIONS, RETIREMENT_CATEGORIES, RETIREMENT_ACTIVITIES, HIDDEN_PLOTS, STUDENT_LOAN_TABLE, OSS_TIER_INCOME, AI_SUB_PRICE, AI_SUB_MIN_YEAR, SPECIAL_TURNS };
 }

@@ -117,16 +117,22 @@ const META = ctx('GAOKAO_LINES_META');
     L('jilin|2023|文史').regime === 'split' && L('heilongjiang|2023|文史').regime === 'split'
     && L('jilin|2024|历史').regime === 'merged' && L('heilongjiang|2024|历史').regime === 'merged'
     && L('jilin|2025|物理').regime === 'merged' && L('heilongjiang|2025|物理').regime === 'merged');
-  check('V19-20 全部 21 行新填行 status 一律待核实、note 含教育在线转载',
+  // v1.5.1 (D3): 2 of the 21 filled rows are now verified — Liaoning 2024
+  // 历史/物理 (note: 辽宁省人民政府网站，信息来源：辽宁日报；据辽宁省
+  // 招考办公布）. The other 19 stay 待核实 with the 教育在线转载 note.
+  check('V19-20 21 行新填行：19 行待核实（教育在线转载）+ 辽宁 2024 两行已核实',
     (() => {
       const keys = [];
       for (const y of ['2023', '2024', '2025']) keys.push(`shandong|${y}|不分`);
       for (const y of ['2023', '2024', '2025']) for (const t of ['历史', '物理']) keys.push(`liaoning|${y}|${t}`);
       for (const y of ['2024', '2025']) for (const t of ['历史', '物理']) { keys.push(`jilin|${y}|${t}`); keys.push(`heilongjiang|${y}|${t}`); }
       for (const t of ['文史', '理工']) { keys.push(`jilin|2023|${t}`); keys.push(`heilongjiang|2023|${t}`); }
+      const verifiedKeys = ['liaoning|2024|历史', 'liaoning|2024|物理'];
       return keys.length === 21 && keys.every((k) => {
         const r = L(k);
-        return r && r.status === '待核实' && r.note.includes('教育在线转载');
+        if (!r) return false;
+        if (verifiedKeys.includes(k)) return r.status === '已核实' && r.note.includes('辽宁省人民政府网站');
+        return r.status === '待核实' && r.note.includes('教育在线转载');
       });
     })());
 }
@@ -134,8 +140,8 @@ const META = ctx('GAOKAO_LINES_META');
 // ---------- META 计数 ----------
 {
   check('V19-21 META rows=305（原 308，删 3 行山东 理 行）', META.rows === 305, JSON.stringify(META));
-  check('V19-22 META verified=108（不变）', META.verified === 108, JSON.stringify(META));
-  check('V19-23 META toVerify=21（原 0，增加填上的 21 行）', META.toVerify === 21, JSON.stringify(META));
+  check('V19-22 META verified=110（v1.5.1 D3：辽宁 2024 两行已核实）', META.verified === 110, JSON.stringify(META));
+  check('V19-23 META toVerify=19（v1.5.1 D3：21 行减去已核实的 2 行）', META.toVerify === 19, JSON.stringify(META));
   check('V19-24 META unprovided=176（原 200，少 24 = 填上 21 行 + 删 3 行）', META.unprovided === 176, JSON.stringify(META));
   check('V19-25 META 三数之和 = rows', META.verified + META.toVerify + META.unprovided === META.rows);
 }

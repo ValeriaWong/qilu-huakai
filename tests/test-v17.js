@@ -450,7 +450,9 @@ function eState(o) {
 {
   // v1.5.0: title-screen footer tracks the current version (v1.5).
   ctx(`G = { state: null, rng: makeRng(999), meta: loadMeta(), pickedObsessions: new Set(), pickedDifficulty: 'normal', pickedSlot: 1 }; screenTitle();`);
-  check('V17-56 标题屏页脚：写 v1.5 设计稿，不再写 v1.4', screenHtml().includes('v1.5 设计稿见仓库 README') && !screenHtml().includes('v1.4 设计稿'));
+  // v1.5.1 (F5): footer renders the PRODUCT_VERSION (v1.5.1), not the old
+  // "v1.5 设计稿" string.
+  check('V17-56 标题屏页脚：写当前版本 v1.5.1，不再写 v1.4', screenHtml().includes('当前版本：v1.5.1') && !screenHtml().includes('v1.4 设计稿'));
 }
 
 console.log(failures === 0 ? 'ALL PASS (v17)' : failures + ' FAILURE(S) (v17)');

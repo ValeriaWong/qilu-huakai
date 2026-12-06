@@ -19,7 +19,8 @@
 //     （警告 → 留置/双规，2018 年为界）；下海离开体制内。
 // Harness: same vm sandbox + DOM stub as test-v17 (plus confirm stub).
 // 页脚约定（git 历史核实）：页脚只写大版本.小版本（v1.4.4 的页脚是
-// v1.4），v1.5.0 图形化 bump 到 v1.5——V18-44 锁定这一约定。
+// v1.4），v1.5.0 图形化 bump 到 v1.5。v1.5.1 (F5) 废止这一约定：页脚
+// 改为渲染 PRODUCT_VERSION（v1.5.1）——V18-44 锁定新约定。
 const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
@@ -369,8 +370,9 @@ function toT5Exam() {
   pubT8State();
   ctx('enterSlice(false)');
   click('cg-continue'); // v1.5.0：C2 全屏 CG，点按继续进切片第 1 个决定
-  check('V18-22 体制内进 T9 切片：不封 H2，危机之夜，第一件事是找老前辈',
-    ctx('G.state.flags.h2') === null && ctx('G.state.turn') === 9 && screenHtml().includes('危机之夜') && !screenHtml().includes('裁员之夜') && screenHtml().includes('老前辈') && !screenHtml().includes('劳动合同法') && !screenHtml().includes('裁员'));
+  // v1.5.1 (F3): public slice title is now 组织变局 (was 危机之夜）.
+  check('V18-22 体制内进 T9 切片：不封 H2，组织变局，第一件事是找老前辈',
+    ctx('G.state.flags.h2') === null && ctx('G.state.turn') === 9 && screenHtml().includes('组织变局') && !screenHtml().includes('裁员之夜') && screenHtml().includes('老前辈') && !screenHtml().includes('劳动合同法') && !screenHtml().includes('裁员'));
   check('V18-23 public 三件事：call-senior / review-response / transfer-home（借调外地，不再沿用大厂 borrow-home 的空窗期文案）',
     ctx(`sliceDecisions(G.state).map((d) => d.id).join(',')`) === 'call-senior,review-response,transfer-home'
     && ctx(`sliceDecisions(G.state)[1].body.indexOf('劳动合同法')`) === -1
@@ -392,8 +394,9 @@ function toT5Exam() {
     G.state.commitments.B = { text: '第一份工作：大厂', signedAt: 'T5', dueTurn: 6, snapshot: {} };`);
   ctx('enterSlice(false)');
   click('cg-continue'); // v1.5.0：C2 全屏 CG，点按继续进切片第 1 个决定
-  check('V18-27a 回归：大厂进切片封 H2，裁员之夜，第一件事找老陈',
-    ctx('G.state.flags.h2') !== null && typeof ctx('G.state.flags.h2').chance === 'number' && screenHtml().includes('裁员之夜') && screenHtml().includes('老陈'));
+  // v1.5.1 (F3): employed pre-reveal slice title is now 岗位危机 (was 裁员之夜）.
+  check('V18-27a 回归：大厂进切片封 H2，岗位危机，第一件事找老陈',
+    ctx('G.state.flags.h2') !== null && typeof ctx('G.state.flags.h2').chance === 'number' && screenHtml().includes('岗位危机') && screenHtml().includes('老陈'));
   check('V18-27b 回归：大厂三件事仍是 call-laochen / hr-talk / borrow-home，hr-talk 仍讲劳动合同法',
     ctx(`sliceDecisions(G.state).map((d) => d.id).join(',')`) === 'call-laochen,hr-talk,borrow-home'
     && ctx('T9_SLICE.decisions[1].body').includes('劳动合同法'));
@@ -406,12 +409,13 @@ function toT5Exam() {
   // 结算卡 T9 按钮。
   pubT8State();
   ctx(`G.state.flags.yearSettledTurn = 8; G.state.flags.settlement = { turn: 8, before: { stress: 20, health: 80, money: 40, debt: 0 }, after: { stress: 20, health: 80, money: 40, debt: 0 }, tier: 'calm', brief: 'x', actionsText: '无', omenText: '无', ventureLines: [], evalLine: null, reportLine: null }; renderSettlementCard(G.state);`);
-  check('V18-29a 体制内结算卡：进 T9 按钮写危机之夜，不写裁员之夜', screenHtml().includes('进入 T9 · 26 岁危机之夜') && !screenHtml().includes('裁员之夜'));
+  // v1.5.1 (F3): the T8 settlement button is now 变局之夜 for all branches.
+  check('V18-29a 体制内结算卡：进 T9 按钮写变局之夜，不写裁员之夜', screenHtml().includes('进入 T9 · 26 岁变局之夜') && !screenHtml().includes('裁员之夜'));
   eraState({ birthYear: 1995, examYear: 2013, turn: 8 });
   ctx(`G.state.flags.employment = 'employed';
     G.state.flags.jobProfile = { employerType: 'bigtech', sector: 'internet', sectorName: '互联网', subsector: null, policyExposure: false, salaryAnnual: 18, startTurn: 5 };
     G.state.flags.yearSettledTurn = 8; G.state.flags.settlement = { turn: 8, before: { stress: 20, health: 80, money: 40, debt: 0 }, after: { stress: 20, health: 80, money: 40, debt: 0 }, tier: 'calm', brief: 'x', actionsText: '无', omenText: '无', ventureLines: [], evalLine: null, reportLine: null }; renderSettlementCard(G.state);`);
-  check('V18-29b 回归：大厂结算卡按钮仍写裁员之夜', screenHtml().includes('进入 T9 · 26 岁裁员之夜'));
+  check('V18-29b 回归：大厂结算卡按钮也写变局之夜', screenHtml().includes('进入 T9 · 26 岁变局之夜'));
 }
 
 // ---------- issue 4：劳动合同法只在 employed 裁员线 ----------
@@ -519,9 +523,11 @@ function toT5Exam() {
   const w4 = ctx(`resolveMoonlightReport(G.state, { int: () => 10 })`);
   check('V18-42 2018 年前（1992 届）：再次举报叫双规', w4.reported === true && w4.level === 'investigation' && w4.term === '双规');
   // 体制内事件门控。
-  check('V18-43a 体制内事件三件都在 YEAR_EVENTS，要求 public、T6 起',
-    ctx(`YEAR_EVENTS.filter((e) => e.requires && e.requires.public).map((e) => e.id).join(',')`) === 'ev-gift,ev-favor,ev-secondment'
-    && ctx(`YEAR_EVENTS.filter((e) => e.requires && e.requires.public).every((e) => e.minTurn === 6 && e.options.length >= 2 && e.options.every((o) => o.fx && Object.keys(o.fx).length > 0))`) === true);
+  // v1.5.1 (F1): ev-inspection joins the public set (T8-17); four public
+  // events now, minTurn 6 or 8.
+  check('V18-43a 体制内事件四件都在 YEAR_EVENTS，要求 public、T6 起',
+    ctx(`YEAR_EVENTS.filter((e) => e.requires && e.requires.public).map((e) => e.id).join(',')`) === 'ev-gift,ev-favor,ev-secondment,ev-inspection'
+    && ctx(`YEAR_EVENTS.filter((e) => e.requires && e.requires.public).every((e) => e.minTurn >= 6 && e.options.length >= 2 && e.options.every((o) => o.fx && Object.keys(o.fx).length > 0))`) === true);
   temptSetup(7, 30, 40, 20);
   const pubOk = ctx('meetsRequires({ public: true }, G.state)');
   ctx(`G.state.flags.jobProfile = { employerType: 'bigtech', sector: 'internet', sectorName: '互联网', subsector: null, policyExposure: false, salaryAnnual: 18, startTurn: 5 };`);
@@ -533,7 +539,9 @@ function toT5Exam() {
 // ---------- 页脚约定 + 回归冒烟 ----------
 {
   ctx(`G = { state: null, rng: makeRng(999), meta: loadMeta(), pickedObsessions: new Set(), pickedDifficulty: 'normal', pickedSlot: 1 }; screenTitle();`);
-  check('V18-44 页脚写 v1.5 设计稿（大版本.小版本约定，v1.5.0 bump 页脚）', screenHtml().includes('v1.5 设计稿见仓库 README') && !screenHtml().includes('v1.4 设计稿'));
+  // v1.5.1 (F5): footer renders the PRODUCT_VERSION (v1.5.1). The old
+  // "major.minor only" convention is superseded by F5.
+  check('V18-44 页脚写当前版本 v1.5.1（F5：页脚渲染 PRODUCT_VERSION）', screenHtml().includes('当前版本：v1.5.1') && !screenHtml().includes('v1.4 设计稿'));
   eraState({ birthYear: 1995, examYear: 2013, turn: 2 });
   ctx('startYear(2)');
   check('V18-45a 回归：年屏正常渲染（事件 + 行动 + 考证卡）', screenHtml().includes('今年的行动') && screenHtml().includes('考证') && screenHtml().includes('系统学习'));

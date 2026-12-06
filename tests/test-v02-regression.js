@@ -78,7 +78,10 @@ const DIFF = ctx('DIFFICULTIES.normal');
   freshState();
   const t2 = poolTitles(2, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   check('T2 pool has no wedding/race/rent/boundary', ![...t2].some((t) => /婚礼|竞赛|涨租|工作群/.test(t)), [...t2].join('|'));
-  check('T2 pool only aid/health/idea', [...t2].every((t) => /奖助学金|体检报告|赚钱的点子/.test(t)), [...t2].join('|'));
+  // v1.5.1 (F1): T2 pool grows from 3 to 7 student-appropriate events
+  // (aid/health/idea + club/parttime/dorm/exam). The age gate is the
+  // same — still no adult/work events — only the student set is bigger.
+  check('T2 pool only student-appropriate events (v1.5.1: 7)', [...t2].every((t) => /奖助学金|体检报告|赚钱的点子|社团招新|家教|室友的作息|考试周/.test(t)), [...t2].join('|'));
   freshState();
   const t7 = poolTitles(7, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   check('T7 pool can include wedding', [...t7].some((t) => /婚礼/.test(t)), [...t7].join('|'));
